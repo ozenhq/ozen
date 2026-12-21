@@ -515,6 +515,11 @@ impl Transcriber {
                 rec["heard"] = json!(heard); // what Whisper said; fixes learn from this, not the correction
             }
             writeln!(lj, "{rec}")?;
+            crate::cast::tag_new(
+                rec["id"].as_str().unwrap_or_default(),
+                source(tag),
+                rec["t"].as_f64().unwrap_or_default(),
+            );
             wrote += 1;
         }
         Ok((sec, wrote))
@@ -638,6 +643,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
     trim_pace();
     println!("transcribing {} -> {}", chunks.display(), out.display());
     let mut disk_full = false; // logged once per full-disk spell, not on every retry
+    let mut last_heard = now(); // newest line's time: a meeting silent this long is over (src/cast.rs)
     loop {
         for f in pending(chunks) {
             let stem = f
@@ -663,7 +669,12 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
             let began = now();
             let (mut sec, mut wrote, mut error) = (0.0, 0, None);
             match t.chunk(&f, ms, tag, chunks, out) {
-                Ok((s, w)) => (sec, wrote) = (s, w),
+                Ok((s, w)) => {
+                    (sec, wrote) = (s, w);
+                    if w > 0 {
+                        last_heard = last_heard.max(t_chunk + s);
+                    }
+                }
                 Err(e) if e.raw_os_error() == Some(28) => {
                     // Disk full: keep the audio and try again once there's room, rather than drop it.
                     if !disk_full {
@@ -732,6 +743,9 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
             .map(|g| start_ms(g) as f64 / 1000.0)
             .fold(now(), f64::min);
         t.active.retain(|x| x.1 > oldest - 120.0);
+        if wavs(chunks).is_empty() {
+            crate::cast::end_if_over(last_heard, now());
+        }
         t.load_registry();
         std::thread::sleep(Duration::from_secs(1));
     }

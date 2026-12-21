@@ -223,6 +223,7 @@ LAN-only Mac's code makes the new one LAN-only too.
 | `target/release/ozen bar` | Build if needed and open Ozen.app |
 | `target/release/ozen look [N]` | Screenshot to `screen-small.png` and print the last N transcript lines (tagged speakers, fixed text). Use it to answer "what's on screen / what was just said" |
 | `target/release/ozen tag <line-id> "Dana Levi"` | Tag a line (what the panel does); empty name clears. Retrains and pushes the registry |
+| `target/release/ozen cast room "Dana Levi"` | Name who is on a source (`room` or `call`) for the meeting happening now: tags its untagged lines and every new one by source, until the meeting ends. `ozen cast room` clears it, `ozen cast` prints it. Retrains |
 | `target/release/ozen timebar` | JSON of every chunk (start, stream, done / waiting / error / old, delay stats) that **Timebar…** draws |
 | `target/release/ozen voices` | JSON list of people, this run's unnamed speakers and ignored voices (what **Voices…** shows) |
 | `target/release/ozen name "Dana Levi" <line-id>...` | Tag those lines as a person, e.g. an unnamed speaker's lines. Retrains |
