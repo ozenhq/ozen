@@ -75,7 +75,7 @@ pub fn cli(args: &[String], now: f64) -> Result<(), String> {
             // the meeting happening now, from its first line; none yet: from now on
             let from = crate::meetings::all()
                 .last()
-                .map(|m| m.span())
+                .map(crate::meetings::Meeting::span)
                 .filter(|(_, last)| now - last <= crate::meetings::GAP)
                 .map_or(now, |(first, _)| first);
             cast.insert(
