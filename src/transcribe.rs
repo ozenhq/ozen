@@ -312,10 +312,16 @@ impl Transcriber {
             .get(tag)
             .map_or(LANG, String::as_str)
             .to_string();
-        let (heard, lang, _) = self
-            .whisper
-            .decode(clip, &prompt, &lang, None)
-            .map_err(|e| e.to_string())?;
+        let (heard, lang) = match crate::worker::decode(clip, &prompt, &lang) {
+            Some(r) => r, // a worker on the network did it (src/worker.rs)
+            None => {
+                let (heard, lang, _) = self
+                    .whisper
+                    .decode(clip, &prompt, &lang, None)
+                    .map_err(|e| e.to_string())?;
+                (heard, lang)
+            }
+        };
         let t = text::kept(&heard, &words);
         self.last_lang.insert(tag.into(), lang);
         if !t.is_empty() {

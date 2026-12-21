@@ -51,6 +51,8 @@ eval/data/
 
 # per-chunk processing log for the Timebar
 pace.jsonl
+# transcription worker's address and key (src/worker.rs)
+worker.json
 
 # kept current by the locate watcher while some place has coordinates (ozen place)
 here.json

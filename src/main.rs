@@ -29,6 +29,7 @@ mod transcribe;
 mod transcribe_io;
 mod voices;
 mod whisper;
+mod worker;
 
 use app_bundle::{build_app, drop_script_envs, prepare, prepare_rec};
 use procs::{Signal, ours, running, signal};

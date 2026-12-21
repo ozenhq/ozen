@@ -203,6 +203,22 @@ prompt if your Macs share a clipboard (Handoff's Universal Clipboard), or type i
 don't matter, and a typo is caught. The key goes Mac to Mac by your hand, never through the relay; a
 LAN-only Mac's code makes the new one LAN-only too.
 
+## Transcribe on another computer
+
+When this Mac can't keep up (`ozen health` says the transcriber is catching up), let a stronger computer on the same
+network run Whisper for it:
+
+1. On that computer (Linux, macOS or Windows, with [uv](https://docs.astral.sh/uv/)), in a copy of this repo:
+   `OZEN_WORKER_KEY=<a long random key> uv run worker/ozen_worker.py --device cuda` (`--device cpu` without an
+   NVIDIA GPU; a CPU is usually slower than this Mac). The first run downloads the model (~1.6 GB). Open port 8790 in
+   its firewall for the local network.
+2. On this Mac, in the data dir, write `worker.json`: `{"url": "http://<worker address>:8790", "key": "<the same key>"}`.
+
+The transcriber reads `worker.json` for every clip, so no restart is needed; delete it to stop. Clips the worker
+declines (not Hebrew) are transcribed here, and after a failure the Mac transcribes here for a minute before it tries
+the worker again. The audio goes over plain HTTP on your network: the worker serves only private addresses, and only
+with the key.
+
 ## Use
 
 | Command | What it does |
