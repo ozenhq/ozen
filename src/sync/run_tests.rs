@@ -321,8 +321,10 @@ fn an_exchange_at_background_priority_completes_with_half_the_cores_busy() {
         mac(a.path(), &crate::sync::key::key(key)),
         mac(b.path(), &crate::sync::key::key(key)),
     );
-    // background priority may wait on a busy Mac; what matters is that it gets through
-    wait_within(Duration::from_secs(120), "an exchange under load", || {
+    // background priority may wait on a busy Mac; what matters is that it gets through. The deadline
+    // is long because a host at load 70+ starved it for minutes: 120 s failed there. 270 s is below
+    // nextest's 300 s terminate-after (.config/nextest.toml), so a real hang still fails here
+    wait_within(Duration::from_secs(270), "an exchange under load", || {
         ids(a.path()).len() == 2 && ids(b.path()).len() == 2
     });
 }
