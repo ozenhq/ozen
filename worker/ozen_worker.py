@@ -66,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(400, b"this Mac sent an empty clip: this is an Ozen bug; update Ozen. This Mac decodes it instead")
         q = dict(urllib.parse.parse_qsl(url.query))
         raw = self.rfile.read(length)
-        if len(raw) % 4:
+        if len(raw) != length or len(raw) % 4:  # a cut-off body is not a clip
             return self.answer(400, b"the clip is incomplete: this is an Ozen bug; update Ozen. This Mac decodes it instead")
         clip = np.frombuffer(raw, "<f4")
         t = time.time()
