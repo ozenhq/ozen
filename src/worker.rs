@@ -36,12 +36,6 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
     let (Some(url), Some(key)) = (cfg["url"].as_str(), cfg["key"].as_str()) else {
         return None;
     };
-    if !lan_url(url) {
-        fail(
-            "the address in worker.json is not on this network (use a private IP, localhost or a .local name)",
-        );
-        return None;
-    }
     match post(url, key, clip, prompt, lang) {
         Ok(Some(r)) => {
             set_status("up");
@@ -105,8 +99,13 @@ pub fn config_problem(bytes: &[u8]) -> Option<&'static str> {
     let Ok(cfg) = serde_json::from_slice::<Value>(bytes) else {
         return Some("worker.json is not valid JSON; see the example in the README");
     };
-    if cfg["url"].as_str().is_none() {
+    let Some(url) = cfg["url"].as_str() else {
         return Some("worker.json has no url; add {\"url\": \"http://<address>:8790\"}");
+    };
+    if !lan_url(url) {
+        return Some(
+            "the address in worker.json is not on this network (use a private IP, localhost or a .local name)",
+        );
     }
     if cfg["key"].as_str().is_none() {
         return Some(
