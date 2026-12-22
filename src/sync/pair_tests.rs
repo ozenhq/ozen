@@ -136,8 +136,12 @@ fn nothing_key_derived_is_printed() {
 
 #[test]
 fn the_clipboard_item_is_concealed_and_forgotten_unless_replaced() {
+    // headless hosts (CI, ssh) have no pasteboard server: objc2 panics there
+    let Ok(pb) = std::panic::catch_unwind(NSPasteboard::pasteboardWithUniqueName) else {
+        eprintln!("skipped: no GUI pasteboard in this session");
+        return;
+    };
     // a private pasteboard: the user's clipboard is never touched
-    let pb = NSPasteboard::pasteboardWithUniqueName();
     let n = put(&pb, "CODE-1234").unwrap();
     let types: Vec<String> = pb.types().unwrap().iter().map(|t| t.to_string()).collect();
     assert!(types.contains(&CONCEALED.to_string()), "{types:?}");
