@@ -140,7 +140,7 @@ pub fn config_problem(bytes: &[u8]) -> Option<&'static str> {
     };
     if !lan_url(url) {
         return Some(
-            "the address in worker.json is not on this network (use a private IP, localhost or a .local name)",
+            "your worker.json address is not on this network (use a private IP, localhost or a .local name)",
         );
     }
     if cfg["key"].as_str().is_none() {

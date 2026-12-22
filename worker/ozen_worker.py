@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(403, b"not on this worker's local network: connect this Mac to the same network as the worker")
         given = self.headers.get("x-ozen-key", "").encode("utf-8")  # compare_digest needs bytes: non-ASCII keys must not raise
         if not hmac.compare_digest(given, self.server.key.encode("utf-8")):
-            return self.answer(403, b"wrong key: the key in worker.json must match the key the worker was started with")
+            return self.answer(403, b"your key is wrong: the key in worker.json must match the key the worker was started with")
         if url.path != "/decode":
             return self.answer(404, b"the address in worker.json is not an Ozen worker: check the port in worker.json")
         try:
@@ -67,7 +67,7 @@ class Handler(BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(url.query))
         raw = self.rfile.read(length)
         if len(raw) % 4:
-            return self.answer(400, b"the clip is not whole samples: this is an Ozen bug; update Ozen. This Mac decodes it instead")
+            return self.answer(400, b"the clip is incomplete: this is an Ozen bug; update Ozen. This Mac decodes it instead")
         clip = np.frombuffer(raw, "<f4")
         t = time.time()
         try:

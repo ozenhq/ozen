@@ -32,7 +32,7 @@ class Answers(unittest.TestCase):
     def test_wrong_key_says_what_to_copy(self):
         status, text = self.post({"x-ozen-key": "nope", "content-length": "4"})
         self.assertEqual(status, 403)
-        self.assertIn("wrong key", text)
+        self.assertIn("your key is wrong", text)
         self.assertIn("worker.json", text)
 
     def test_missing_content_length_is_411_not_a_dropped_connection(self):
@@ -48,7 +48,7 @@ class Answers(unittest.TestCase):
     def test_a_clip_that_is_not_whole_samples_is_400(self):
         status, text = self.post({"x-ozen-key": "k1", "content-length": "3"}, body=b"\0\0\0")
         self.assertEqual(status, 400)
-        self.assertIn("not whole samples", text)
+        self.assertIn("incomplete", text)
 
     def test_a_non_ascii_key_is_refused_not_dropped(self):
         import socket
@@ -58,7 +58,7 @@ class Answers(unittest.TestCase):
             while chunk := s.recv(4096):
                 reply += chunk
         self.assertIn(b" 403 ", reply.split(b"\r\n")[0])
-        self.assertIn(b"wrong key", reply)
+        self.assertIn(b"your key is wrong", reply)
 
     def test_an_empty_clip_is_400(self):
         status, text = self.post({"x-ozen-key": "k1", "content-length": "0"}, body=b"")
