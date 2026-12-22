@@ -4,8 +4,14 @@ fn obj(v: Value) -> Row {
     v.as_object().unwrap().clone()
 }
 
+/// A line this Mac transcribed.
 fn row(id: &str, src: &str, t: f64) -> Row {
-    obj(json!({"id": id, "src": src, "t": t}))
+    obj(json!({"id": crate::crdt::mint(id), "src": src, "t": t}))
+}
+
+/// A line synced from another Mac.
+fn synced(id: &str, src: &str, t: f64) -> Row {
+    obj(json!({"id": format!("{id}@ffffffff"), "src": src, "t": t}))
 }
 
 #[test]
@@ -21,11 +27,64 @@ fn tags_untagged_lines_by_source_from_the_meeting_start() {
         row("note", "note", 170.0),
         row("cleared", "room", 180.0),
     ];
-    let tags = obj(json!({"ignored": "Ignored", "cleared": ""}));
+    let tags = obj(json!({
+        crate::crdt::mint("ignored"): "Ignored",
+        crate::crdt::mint("cleared"): "",
+    }));
     let want: Vec<(String, String)> = [("first", "Dana"), ("call", "Noa"), ("cleared", "Dana")]
-        .map(|(i, n)| (i.to_string(), n.to_string()))
+        .map(|(i, n)| (crate::crdt::mint(i), n.to_string()))
         .into();
     assert_eq!(untagged(&rows, &tags, &cast), want);
+}
+
+#[test]
+fn lines_synced_from_another_mac_are_not_tagged() {
+    let cast = obj(json!({"room": {"name": "Dana", "from": 100.0}}));
+    let rows = [synced("theirs", "room", 150.0), row("ours", "room", 151.0)];
+    let want = vec![(crate::crdt::mint("ours"), "Dana".to_string())];
+    assert_eq!(untagged(&rows, &obj(json!({})), &cast), want);
+}
+
+#[test]
+fn heard_at_start_is_the_newest_line_this_mac_heard() {
+    let rows = [
+        row("a", "room", 100.0),
+        row("b", "room", 300.0),
+        synced("c", "room", 900.0),
+    ];
+    assert_eq!(heard_at_start(&rows), 300.0);
+    assert_eq!(heard_at_start(&[]), 0.0);
+}
+
+#[test]
+fn a_cast_left_by_a_stopped_transcriber_clears_on_restart() {
+    let _cwd = crate::CWD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    std::fs::write(CAST, r#"{"room": {"name": "Dana", "from": 100.0}}"#).unwrap();
+    // The meeting ended at t=100; the transcriber restarts at t=1000 with nothing waiting.
+    let last = heard_at_start(&[row("old", "room", 100.0)]);
+    let cleared = clear_if_over(last, 1000.0);
+    std::env::set_current_dir(back).unwrap();
+    assert!(cleared.unwrap());
+    assert!(!dir.path().join(CAST).exists());
+}
+
+#[test]
+fn a_cast_that_cannot_be_removed_is_reported() {
+    let _cwd = crate::CWD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    std::fs::create_dir(CAST).unwrap(); // remove_file fails on a directory
+    let cleared = clear_if_over(0.0, 10_000.0);
+    std::env::set_current_dir(back).unwrap();
+    assert!(cleared.is_err());
 }
 
 #[test]

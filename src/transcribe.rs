@@ -643,7 +643,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
     trim_pace();
     println!("transcribing {} -> {}", chunks.display(), out.display());
     let mut disk_full = false; // logged once per full-disk spell, not on every retry
-    let mut last_heard = now(); // newest line's time: a meeting silent this long is over (src/cast.rs)
+    let mut last_heard = crate::cast::heard_at_start(&crate::fixes::lines()); // newest line this Mac heard (src/cast.rs)
     loop {
         for f in pending(chunks) {
             let stem = f

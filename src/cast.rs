@@ -22,11 +22,29 @@ pub fn who<'a>(cast: &'a Row, src: &str, t: f64) -> Option<&'a str> {
     (t >= c["from"].as_f64()?).then_some(name)
 }
 
+/// Lines this Mac transcribed. Synced lines from other Macs carry their own `@device` id suffix: their
+/// room mic is not this room's.
+fn ours(id: &str) -> bool {
+    id.ends_with(&format!("@{}", crate::crdt::device()))
+}
+
+/// The newest line this Mac heard, or 0 with none: a transcriber that starts now clears a cast whose
+/// meeting already ended, instead of keeping it until GAP after the restart.
+pub fn heard_at_start(rows: &[Row]) -> f64 {
+    rows.iter()
+        .filter(|r| r.get("id").and_then(Value::as_str).is_some_and(ours))
+        .filter_map(|r| r.get("t")?.as_f64())
+        .fold(0.0, f64::max)
+}
+
 /// (id, name) for each untagged line the cast names: your own tags, Ignored ones included, always win.
 fn untagged(rows: &[Row], tags: &Row, cast: &Row) -> Vec<(String, String)> {
     rows.iter()
         .filter_map(|r| {
             let id = r.get("id")?.as_str()?;
+            if !ours(id) {
+                return None;
+            }
             if tags
                 .get(id)
                 .and_then(Value::as_str)
@@ -51,10 +69,20 @@ pub fn tag_new(id: &str, src: &str, t: f64) {
 
 /// The transcriber calls this when it has no audio waiting: a meeting silent for GAP is over.
 pub fn end_if_over(last_heard: f64, now: f64) {
-    if now - last_heard > crate::meetings::GAP && std::fs::exists(CAST).unwrap_or(false) {
-        let _ = std::fs::remove_file(CAST);
-        println!("meeting over: cleared the cast");
+    match clear_if_over(last_heard, now) {
+        Ok(true) => println!("meeting over: cleared the cast"),
+        Ok(false) => {}
+        Err(e) => eprintln!("cast: could not clear {CAST}: {e}"),
     }
+}
+
+/// Clears the cast when its meeting is over. Ok(true) only when the file was removed.
+fn clear_if_over(last_heard: f64, now: f64) -> std::io::Result<bool> {
+    if now - last_heard > crate::meetings::GAP && std::fs::exists(CAST).unwrap_or(false) {
+        std::fs::remove_file(CAST)?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// `ozen cast [SOURCE [NAME]]`: print the cast, clear a source, or name who is on it from the live meeting's start.
