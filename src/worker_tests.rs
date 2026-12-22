@@ -165,3 +165,11 @@ fn a_status_older_than_worker_json_is_not_shown() {
     assert!(!status_is_stale(None, Some(now)));
     assert!(!status_is_stale(Some(now), None));
 }
+
+#[test]
+fn a_failed_status_write_returns_false() {
+    let dir = std::env::temp_dir().join(format!("ozen-status-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(!set_status_at(&dir, "up")); // a folder cannot be written as a status file
+    std::fs::remove_dir_all(&dir).ok();
+}

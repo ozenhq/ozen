@@ -27,7 +27,9 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None, // no worker.json: the worker is off
         Err(_) => {
-            fail("worker.json cannot be read");
+            fail(
+                "worker.json cannot be read; check its file permissions, or recreate it from the README example",
+            );
             return None;
         }
     };
@@ -69,8 +71,20 @@ fn fail(reason: &str) {
 }
 
 fn set_status(line: &str) {
-    if let Err(e) = std::fs::write(STATUS, format!("{line}\n")) {
-        eprintln!("worker: could not record the worker state for ozen health ({e})");
+    set_status_at(std::path::Path::new(STATUS), line);
+}
+
+/// Writes the status line. When that fails, the old line is removed, so `ozen health` never shows a state that is no longer true.
+fn set_status_at(path: &std::path::Path, line: &str) -> bool {
+    match std::fs::write(path, format!("{line}\n")) {
+        Ok(()) => true,
+        Err(_) => {
+            let _ = std::fs::remove_file(path);
+            eprintln!(
+                "worker: could not save the worker state in the Ozen data folder (the one with chunks/); check that it is writable"
+            );
+            false
+        }
     }
 }
 
@@ -92,7 +106,7 @@ pub fn health_line(configured: bool, status: &str) -> String {
 pub fn health() -> String {
     match std::fs::read(CONFIG) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => "worker: off".into(),
-        Err(e) => format!("worker: worker.json cannot be read ({:?})", e.kind()),
+        Err(_) => "worker: worker.json cannot be read; check its file permissions, or recreate it from the README example".into(),
         Ok(bytes) => match config_problem(&bytes) {
             Some(problem) => format!("worker: {problem}"),
             None => {
