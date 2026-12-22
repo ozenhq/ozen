@@ -12,7 +12,7 @@ static DOWN: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The backoff state. A poisoned lock (a panic while it was held) still returns its value: the worker must not be skipped silently.
 fn down_lock() -> std::sync::MutexGuard<'static, Option<Instant>> {
-    DOWN.lock().unwrap_or_else(|e| e.into_inner())
+    DOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 /// The recorder's worker state, for `ozen health` (another process): `up`, `down <time> <error>` or `declined`.
 const STATUS: &str = "worker.status";
