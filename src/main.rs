@@ -299,6 +299,9 @@ fn retrain() {
         ignore::apply();
     });
     if !trained {
+        eprintln!(
+            "retrain did not finish: the lines are saved, but the voices are not retrained. Fix the cause shown above, then run ozen retrain again."
+        );
         exit(1);
     }
 }
