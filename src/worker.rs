@@ -9,35 +9,85 @@ const CONFIG: &str = "worker.json";
 const TIMEOUT: Duration = Duration::from_secs(60); // a 30s clip with every temperature fallback on a slow worker
 const RETRY: Duration = Duration::from_secs(60); // after a failure, decode here this long before trying again
 static DOWN: Mutex<Option<Instant>> = Mutex::new(None);
+/// The recorder's worker state, for `ozen health` (another process): `up`, `down <time> <error>` or `declined <lang>`.
+const STATUS: &str = "worker.status";
+
 /// (text, language) from the worker, or None to decode here: no worker set, it is down, or it declined the clip.
 pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)> {
-    let cfg: Value = serde_json::from_slice(&std::fs::read(CONFIG).ok()?).ok()?;
-    let url = cfg["url"].as_str()?;
+    let Ok(bytes) = std::fs::read(CONFIG) else {
+        return None; // no worker.json: the worker is off
+    };
+    let Ok(cfg) = serde_json::from_slice::<Value>(&bytes) else {
+        fail("worker.json is not valid JSON");
+        return None;
+    };
+    let Some(url) = cfg["url"].as_str() else {
+        fail("worker.json has no \"url\"");
+        return None;
+    };
     if DOWN.lock().ok()?.is_some_and(|t| t.elapsed() < RETRY) {
         return None;
     }
     if !lan_url(url) {
-        eprintln!(
-            "worker.json names an address that is not on this network (use a private IP, localhost or a .local name). Decoding here."
+        fail(
+            "the address in worker.json is not on this network (use a private IP, localhost or a .local name)",
         );
-        *DOWN.lock().ok()? = Some(Instant::now());
         return None;
     }
     let Some(key) = cfg["key"].as_str() else {
-        eprintln!(
-            "worker.json has no \"key\"; copy the key the worker was started with. Decoding here."
-        );
-        *DOWN.lock().ok()? = Some(Instant::now());
+        fail("worker.json has no \"key\"; copy the key the worker was started with");
         return None;
     };
     match post(url, key, clip, prompt, lang) {
-        Ok(r) => r,
+        Ok(Some(r)) => {
+            set_status("up");
+            Some(r)
+        }
+        Ok(None) => {
+            set_status(&format!("declined {lang}"));
+            None
+        }
         Err(e) => {
-            eprintln!("the worker {e}. Decoding here for {} s.", RETRY.as_secs());
-            *DOWN.lock().ok()? = Some(Instant::now());
+            fail(&e);
             None
         }
     }
+}
+
+/// A worker failure: say so once, start the backoff, and record it for `ozen health`.
+fn fail(reason: &str) {
+    eprintln!("worker: {reason}; decoding here for {} s", RETRY.as_secs());
+    if let Ok(mut down) = DOWN.lock() {
+        *down = Some(Instant::now());
+    }
+    let time = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
+    set_status(&format!("down {time} {}", reason.replace('\n', " ")));
+}
+
+fn set_status(line: &str) {
+    let _ = std::fs::write(STATUS, format!("{line}\n")); // best effort: health shows what it can
+}
+
+/// The line `ozen health` prints for the worker, from whether worker.json exists and the recorder's last status.
+pub fn health_line(configured: bool, status: &str) -> String {
+    if !configured {
+        return "worker: off".into();
+    }
+    let mut parts = status.trim().splitn(3, ' ');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some("up"), _, _) => "worker: up".into(),
+        (Some("down"), Some(time), Some(error)) => format!("worker: down since {time}: {error}"),
+        (Some("declined"), Some(lang), _) => format!("worker: declined {lang}"),
+        _ => "worker: set, no clip sent yet".into(),
+    }
+}
+
+/// The worker line of `ozen health`.
+pub fn health() -> String {
+    health_line(
+        std::path::Path::new(CONFIG).exists(),
+        &std::fs::read_to_string(STATUS).unwrap_or_default(),
+    )
 }
 
 /// The worker gets the recorder's audio and key over plain HTTP, so the URL must name this LAN: a private or
@@ -89,7 +139,7 @@ fn post(
         .query("prompt", prompt)
         .query("lang", lang)
         .send(&body[..])
-        .map_err(|_| "did not answer: is it on, and on this network?".to_string())?;
+        .map_err(|_| "did not answer (is it on, and on this network)".to_string())?;
     match res.status().as_u16() {
         200 => {
             let text = res
@@ -104,14 +154,13 @@ fn post(
             }
         }
         422 => Ok(None),
-        403 => Err("refused the clip: copy the key from the worker into worker.json, and check that this Mac is on the worker's network".into()),
         _ => {
             let reason = res.body_mut().read_to_string().unwrap_or_default();
             let reason = reason.trim();
             Err(if reason.is_empty() {
                 "could not finish the clip".into()
             } else {
-                format!("could not finish the clip: {reason}")
+                format!("refused or could not finish the clip: {reason}")
             })
         }
     }

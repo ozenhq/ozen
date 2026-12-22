@@ -453,6 +453,7 @@ fn main() {
             }
             // Sync runs whether or not this Mac records.
             sync::health().iter().for_each(|l| println!("{l}"));
+            println!("{}", worker::health());
             if !running(REC) {
                 if recorder_blocked(&String::from_utf8_lossy(
                     &fs::read("start.log").unwrap_or_default(),

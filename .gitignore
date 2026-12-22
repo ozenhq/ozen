@@ -53,6 +53,7 @@ eval/data/
 pace.jsonl
 # transcription worker's address and key (src/worker.rs)
 worker.json
+worker.status
 
 # kept current by the locate watcher while some place has coordinates (ozen place)
 here.json

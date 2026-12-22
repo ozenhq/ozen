@@ -104,3 +104,18 @@ fn only_lan_loopback_or_local_names_are_allowed() {
         assert!(!lan_url(bad), "{bad} should be refused");
     }
 }
+
+#[test]
+fn health_says_off_up_down_declined_or_waiting() {
+    assert_eq!(health_line(false, "up\n"), "worker: off");
+    assert_eq!(health_line(true, ""), "worker: set, no clip sent yet");
+    assert_eq!(health_line(true, "up\n"), "worker: up");
+    assert_eq!(
+        health_line(
+            true,
+            "down 14:03:22 did not answer (is it on, and on this network)\n"
+        ),
+        "worker: down since 14:03:22: did not answer (is it on, and on this network)"
+    );
+    assert_eq!(health_line(true, "declined he\n"), "worker: declined he");
+}

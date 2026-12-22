@@ -218,7 +218,7 @@ network run Whisper for it:
 2. On this Mac, write `worker.json` in Ozen's data folder (the folder that holds `chunks/`; from a checkout, the repo
    folder): `{"url": "http://<worker address>:8790", "key": "<the same key>"}`.
 
-The transcriber reads `worker.json` for every clip, so no restart is needed; delete it to stop. Clips the worker
+The transcriber reads `worker.json` for every clip, so no restart is needed; delete it to stop. `ozen health` shows the worker: off, up, down since a time with the last error, or declined. Clips the worker
 declines (not Hebrew) are transcribed here, and after a failure the Mac transcribes here for a minute before it tries
 the worker again.
 
