@@ -479,6 +479,7 @@ impl Transcriber {
         let mut lj = open_lines()?;
         let replace = learned().replace;
         let mut wrote = 0;
+        let mut cast_lines = Vec::new(); // (id, t) of the lines this chunk wrote
         let min_line = min_line_sec();
         for (i, (start, spk, heard, esum, end)) in lines.into_iter().enumerate() {
             if text::looped(&heard) {
@@ -514,13 +515,13 @@ impl Transcriber {
                 rec["heard"] = json!(heard); // what Whisper said; fixes learn from this, not the correction
             }
             writeln!(lj, "{rec}")?;
-            crate::cast::tag_new(
-                rec["id"].as_str().unwrap_or_default(),
-                source(tag),
+            cast_lines.push((
+                rec["id"].as_str().unwrap_or_default().to_string(),
                 rec["t"].as_f64().unwrap_or_default(),
-            );
+            ));
             wrote += 1;
         }
+        crate::cast::tag_chunk(&cast_lines, source(tag)); // one tags.json write for the chunk (src/cast.rs)
         Ok((sec, wrote))
     }
 }

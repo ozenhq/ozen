@@ -681,6 +681,7 @@ fn main() {
             let args: Vec<String> = std::env::args().skip(2).collect();
             if let Err(e) = cast::cli(&args, now()) {
                 eprintln!("{e}");
+                eprintln!("usage: ozen cast [room|call [NAME]]");
                 exit(2);
             }
             if args.len() > 1 {

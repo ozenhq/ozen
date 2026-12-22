@@ -5,6 +5,7 @@
 //! the room mic and the call audio are separate streams. The cast ends with the meeting: once nothing new is heard
 //! for meetings::GAP and no audio is waiting, the transcriber clears it. `ozen cast room` clears it by hand.
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
 const CAST: &str = "cast.json"; // {"room": {"name": "Dana", "from": 1797884610.43}, "call": {...}}
 const SOURCES: [&str; 2] = ["room", "call"]; // a line's "src"
@@ -58,13 +59,30 @@ fn untagged(rows: &[Row], tags: &Row, cast: &Row) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Tag a line the transcriber just wrote, if the cast names its source.
-pub fn tag_new(id: &str, src: &str, t: f64) {
-    if let Some(name) = who(&read(), src, t) {
-        // ponytail: read-modify-write of tags.json like every other tagger; a tag the panel writes in the same
-        // millisecond can be lost. Add a file lock in ignore::tag if that ever shows up.
-        if let Err(e) = crate::ignore::try_tag(&[id.to_string()], name) {
-            eprintln!("cast: could not tag {id}: {e}");
+/// The ids the cast names, grouped by name: one tags.json write per name, not one per line.
+fn named(lines: &[(String, f64)], src: &str, cast: &Row) -> BTreeMap<String, Vec<String>> {
+    let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (id, t) in lines.iter().filter(|(id, _)| !id.is_empty()) {
+        if let Some(name) = who(cast, src, *t) {
+            by_name
+                .entry(name.to_string())
+                .or_default()
+                .push(id.clone());
+        }
+    }
+    by_name
+}
+
+/// Tags the lines one chunk wrote: `lines` are (id, t) from source `src`. One read of the cast and one
+/// tags.json write per name. shortcut: read-modify-write without a lock, like every other tagger, so a
+/// panel tag written in the same instant can be lost; upgrade with a lock in ignore::tag.
+pub fn tag_chunk(lines: &[(String, f64)], src: &str) {
+    for (name, ids) in named(lines, src, &read()) {
+        if let Err(e) = crate::ignore::try_tag(&ids, &name) {
+            eprintln!(
+                "cast: could not tag {} lines as {name}: {e}. Free disk space and run ozen cast {src} {name} again.",
+                ids.len()
+            );
         }
     }
 }
@@ -74,7 +92,9 @@ pub fn end_if_over(last_heard: f64, now: f64) {
     match clear_if_over(last_heard, now) {
         Ok(true) => println!("meeting over: cleared the cast"),
         Ok(false) => {}
-        Err(e) => eprintln!("cast: could not clear {CAST}: {e}"),
+        Err(e) => eprintln!(
+            "cast: could not clear {CAST}: {e}. The cast stays set. Free disk space, then run ozen cast again."
+        ),
     }
 }
 
@@ -99,7 +119,7 @@ fn clear_if_over(last_heard: f64, now: f64) -> std::io::Result<bool> {
 fn save(cast: &Row) -> Result<(), String> {
     let json = serde_json::to_string_pretty(&Value::Object(cast.clone())).expect("json") + "\n";
     crate::crdt::write_atomic(CAST, json.as_bytes())
-        .map_err(|e| format!("could not save {CAST}: {e}"))
+        .map_err(|e| format!("could not save {CAST}: {e}. Nothing changed. Free disk space and run the command again."))
 }
 
 /// `ozen cast [SOURCE [NAME]]`: print the cast, clear a source, or name who is on it from the live meeting's start.
@@ -139,9 +159,17 @@ pub fn cli(args: &[String], now: f64) -> Result<(), String> {
         &crate::crdt::read_map("tags.json"),
         &cast,
     );
-    for (id, name) in &todo {
-        crate::ignore::try_tag(std::slice::from_ref(id), name)
-            .map_err(|e| format!("could not tag {id}: {e}"))?;
+    let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (id, name) in todo.iter().cloned() {
+        by_name.entry(name).or_default().push(id);
+    }
+    for (name, ids) in &by_name {
+        crate::ignore::try_tag(ids, name).map_err(|e| {
+            format!(
+                "could not tag {} lines as {name}: {e}. The cast is saved. Free disk space and run ozen cast {src} {name} again to finish.",
+                ids.len()
+            )
+        })?;
     }
     println!("tagged {} lines", todo.len());
     Ok(())

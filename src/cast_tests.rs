@@ -142,7 +142,7 @@ fn a_failed_tag_write_does_not_stop_the_transcriber() {
     std::fs::write(CAST, r#"{"room": {"name": "Dana", "from": 100.0}}"#).unwrap();
     std::fs::create_dir("tags.json").unwrap(); // the write cannot replace a directory
     let id = crate::crdt::mint("line");
-    tag_new(&id, "room", 150.0); // must return, not panic
+    tag_chunk(&[(id, 150.0)], "room"); // must return, not panic
     std::env::set_current_dir(back).unwrap();
 }
 
@@ -158,4 +158,34 @@ fn a_failed_cast_save_is_an_error_not_a_panic() {
     let ran = cli(&["room".to_string(), "Dana".to_string()], 100.0);
     std::env::set_current_dir(back).unwrap();
     assert!(ran.is_err());
+}
+
+#[test]
+fn a_chunk_tags_its_lines_under_one_name_and_keeps_a_panel_tag() {
+    let _cwd = crate::CWD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    std::fs::write(CAST, r#"{"room": {"name": "Dana", "from": 100.0}}"#).unwrap();
+    std::fs::write("tags.json", r#"{"panel-line@ffffffff": "Noa"}"#).unwrap();
+    let lines: Vec<(String, f64)> = (0..50)
+        .map(|i| (crate::crdt::mint(&format!("l{i}")), 100.0 + i as f64))
+        .collect();
+    let by_name = named(&lines, "room", &read());
+    // one name, so one tags.json write for all fifty lines
+    assert_eq!(by_name.len(), 1);
+    assert_eq!(by_name["Dana"].len(), 50);
+    tag_chunk(&lines, "room");
+    let tags: Row = serde_json::from_slice(&std::fs::read("tags.json").unwrap()).unwrap();
+    std::env::set_current_dir(back).unwrap();
+    assert_eq!(tags["panel-line@ffffffff"], "Noa");
+    assert_eq!(
+        // the stored value may be wrapped by the merge format, so match on its text
+        tags.values()
+            .filter(|v| v.to_string().contains("Dana"))
+            .count(),
+        50
+    );
 }
