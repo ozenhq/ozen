@@ -4,7 +4,7 @@ use super::tests::{Mac, at, folder};
 use super::*;
 use serde_json::json;
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 /// Marks every synced file as last changed a minute ago, so a cache built now can trust them.
 fn settle(dir: &Path) {
@@ -88,6 +88,18 @@ fn a_hello_with_nothing_changed_reads_no_file() {
     assert_eq!(m.s.marks.reads, reads + 1);
 }
 
+/// CPU time this thread has used so far.
+fn thread_cpu_time() -> Duration {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: ts is a valid, writable timespec for the duration of the call
+    let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    assert_eq!(rc, 0, "clock_gettime(CLOCK_THREAD_CPUTIME_ID) failed");
+    Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
+}
+
 #[test]
 fn a_hello_on_fifty_thousand_lines_with_nothing_changed_is_fast() {
     let rows: Vec<Value> = (0..50_000)
@@ -97,14 +109,20 @@ fn a_hello_on_fifty_thousand_lines_with_nothing_changed_is_fast() {
     let mut m = Mac::new(d.path());
     settle(d.path());
     m.hello(); // reads and hashes 50k lines once
-    let started = Instant::now();
-    m.hello();
-    let took = started.elapsed();
-    eprintln!("hello on 50k lines, nothing changed: {took:?}");
-    // about 3 ms when run alone (OFE-57's target is 5 ms); the bound is loose because test runners
-    // run tests in parallel on loaded machines, and debug builds are much slower
+    // CPU time counts hello's own work, not time waiting for a core, so a loaded parallel suite cannot
+    // fail it while a real slowdown still does. Five runs; the fastest is checked (about 3 ms alone).
+    let took: Vec<Duration> = (0..5)
+        .map(|_| {
+            let started = thread_cpu_time();
+            m.hello();
+            thread_cpu_time() - started
+        })
+        .collect();
+    eprintln!("hello on 50k lines, nothing changed, 5 runs of CPU time: {took:?}");
+    let fastest = took.iter().min().copied().unwrap_or_default();
+    // debug builds are much slower, so the bound is release-only
     if !cfg!(debug_assertions) {
-        assert!(took < Duration::from_millis(25), "{took:?}");
+        assert!(fastest < Duration::from_millis(25), "{took:?}");
     }
 }
 

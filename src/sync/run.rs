@@ -127,9 +127,7 @@ pub fn health() -> Option<String> {
     if !still_wanted() || running() {
         return None;
     }
-    let why = fs::read_to_string(ERROR)
-        .map(|e| format!(" ({})", e.trim()))
-        .unwrap_or_default();
+    let why = fs::read_to_string(ERROR).map_or_default(|e| format!(" ({})", e.trim()));
     let next = retry_after(failed_starts().saturating_sub(1)).as_secs();
     Some(format!(
         "Sync with your other Macs isn't running{why}: retrying every {next}s at most (details in start.log)"

@@ -201,8 +201,7 @@ fn slug(name: &str) -> String {
 
 fn vec(e: &Value) -> Vec<f64> {
     e.as_array()
-        .map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect())
-        .unwrap_or_default()
+        .map_or_default(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect())
 }
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {

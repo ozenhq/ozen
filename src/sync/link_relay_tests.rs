@@ -99,6 +99,8 @@ impl Relay {
                                 .and_then(|h| h.strip_prefix("Bearer "))
                                 .unwrap_or("");
                             if HEXLOWER.encode(&Sha256::digest(token.as_bytes())) != v {
+                                // count before the 401 goes out: the client may assert on the count at once
+                                refu.fetch_add(1, Ordering::SeqCst);
                                 let mut r = ErrorResponse::new(None);
                                 *r.status_mut() = tungstenite::http::StatusCode::UNAUTHORIZED;
                                 return Err(r);
@@ -106,8 +108,8 @@ impl Relay {
                             vault = v;
                             Ok(resp)
                         };
+                    // a refused handshake is counted in `check`, before its 401 is sent
                     let Ok(mut ws) = tungstenite::accept_hdr(s, check) else {
-                        refu.fetch_add(1, Ordering::SeqCst);
                         return;
                     };
                     acc.fetch_add(1, Ordering::SeqCst);

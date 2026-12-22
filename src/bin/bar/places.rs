@@ -407,10 +407,7 @@ impl App {
             return;
         }
         let text = sender.stringValue().to_string().trim().to_string();
-        let key = sender
-            .identifier()
-            .map(|k| k.to_string())
-            .unwrap_or_default();
+        let key = sender.identifier().map_or_default(|k| k.to_string());
         let v: Option<f64> = text.parse().ok();
         let valid = text.is_empty()
             || v.is_some_and(|v| match key.as_str() {
