@@ -224,7 +224,7 @@ the worker again.
 
 **The link is LAN-only.** The audio and the key go over plain HTTP. Ozen refuses a `worker.json` URL that is not a
 private or link-local address, loopback, or a `.local` / `localhost` name, and the worker serves only private
-addresses. The key is the only guard on the link: use it only on a network you trust. TLS is not supported yet.
+addresses. The key is the only guard on the link, and anyone on that network can read the audio, the prompt names and the key. Use it only on a network you trust. TLS is not supported yet.
 
 ## Use
 

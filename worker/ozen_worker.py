@@ -51,7 +51,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         if not ipaddress.ip_address(self.client_address[0]).is_private:
             return self.answer(403, b"not on this worker's local network: connect the recorder's Mac to the same network")
-        if not hmac.compare_digest(self.headers.get("x-ozen-key", ""), self.server.key):
+        given = self.headers.get("x-ozen-key", "").encode("utf-8")  # compare_digest needs bytes: non-ASCII keys must not raise
+        if not hmac.compare_digest(given, self.server.key.encode("utf-8")):
             return self.answer(403, b"wrong key: copy the key from worker.json on the recorder's Mac into OZEN_WORKER_KEY")
         if url.path != "/decode":
             return self.answer(404, b"unknown path: the worker answers POST /decode only")

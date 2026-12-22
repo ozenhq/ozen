@@ -45,6 +45,16 @@ class Answers(unittest.TestCase):
         self.assertTrue(reply.startswith(b"HTTP/1.0 411") or reply.startswith(b"HTTP/1.1 411"), reply[:80])
         self.assertIn(b"content-length header", reply)
 
+    def test_a_non_ascii_key_is_refused_not_dropped(self):
+        import socket
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+            s.sendall("POST /decode HTTP/1.1\r\nHost: x\r\nx-ozen-key: ключ\r\ncontent-length: 4\r\nConnection: close\r\n\r\n".encode("utf-8") + b"\0\0\0\0")
+            reply = b""
+            while chunk := s.recv(4096):
+                reply += chunk
+        self.assertIn(b" 403 ", reply.split(b"\r\n")[0])
+        self.assertIn(b"wrong key", reply)
+
     def test_an_empty_clip_is_400(self):
         status, text = self.post({"x-ozen-key": "k1", "content-length": "0"}, body=b"")
         self.assertEqual(status, 400)
