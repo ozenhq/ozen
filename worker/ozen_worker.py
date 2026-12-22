@@ -61,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             length = -1
         if length < 0:
-            return self.answer(411, b"send the clip with a content-length header")
+            return self.answer(411, b"the clip's size was not sent: the recorder must say how long the clip is")
         if length == 0:
             return self.answer(400, b"the clip is empty")
         q = dict(urllib.parse.parse_qsl(url.query))

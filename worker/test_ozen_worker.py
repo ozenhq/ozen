@@ -43,7 +43,7 @@ class Answers(unittest.TestCase):
             while chunk := s.recv(4096):
                 reply += chunk
         self.assertTrue(reply.startswith(b"HTTP/1.0 411") or reply.startswith(b"HTTP/1.1 411"), reply[:80])
-        self.assertIn(b"content-length header", reply)
+        self.assertIn(b"clip's size was not sent", reply)
 
     def test_a_non_ascii_key_is_refused_not_dropped(self):
         import socket

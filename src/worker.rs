@@ -18,18 +18,22 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
     }
     if !lan_url(url) {
         eprintln!(
-            "worker.json: {url} is not a LAN address (a private IP, localhost or a .local name); decoding here"
+            "worker.json names an address that is not on this network (use a private IP, localhost or a .local name). Decoding here."
         );
         *DOWN.lock().ok()? = Some(Instant::now());
         return None;
     }
-    match post(url, cfg["key"].as_str().unwrap_or(""), clip, prompt, lang) {
+    let Some(key) = cfg["key"].as_str() else {
+        eprintln!(
+            "worker.json has no \"key\"; copy the key the worker was started with. Decoding here."
+        );
+        *DOWN.lock().ok()? = Some(Instant::now());
+        return None;
+    };
+    match post(url, key, clip, prompt, lang) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!(
-                "worker at {url} {e}. Decoding here for {} s.",
-                RETRY.as_secs()
-            );
+            eprintln!("the worker {e}. Decoding here for {} s.", RETRY.as_secs());
             *DOWN.lock().ok()? = Some(Instant::now());
             None
         }
@@ -42,7 +46,10 @@ pub fn lan_url(url: &str) -> bool {
     let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
-    if !matches!(parsed.scheme(), "http" | "https") {
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
         return false;
     }
     match parsed.host() {
@@ -82,23 +89,31 @@ fn post(
         .query("prompt", prompt)
         .query("lang", lang)
         .send(&body[..])
-        .map_err(|e| format!("did not answer ({e}); is it on, and on this network?"))?;
+        .map_err(|_| "did not answer: is it on, and on this network?".to_string())?;
     match res.status().as_u16() {
         200 => {
             let text = res
                 .body_mut()
                 .read_to_string()
                 .map_err(|_| "answered, but the answer could not be read".to_string())?;
-            let v: Value = serde_json::from_str(&text)
-                .map_err(|_| "sent an answer Ozen cannot read".to_string())?;
+            let unreadable = "sent an answer Ozen could not read";
+            let v: Value = serde_json::from_str(&text).map_err(|_| unreadable.to_string())?;
             match (v["text"].as_str(), v["lang"].as_str()) {
                 (Some(t), Some(l)) => Ok(Some((t.into(), l.into()))),
-                _ => Err("sent an answer Ozen cannot read".into()),
+                _ => Err(unreadable.into()),
             }
         }
         422 => Ok(None),
-        403 => Err("refused the clip: the key in worker.json does not match the worker's OZEN_WORKER_KEY, or this Mac is not on its network".into()),
-        s => Err(format!("answered with HTTP {s}")),
+        403 => Err("refused the clip: copy the key from the worker into worker.json, and check that this Mac is on the worker's network".into()),
+        _ => {
+            let reason = res.body_mut().read_to_string().unwrap_or_default();
+            let reason = reason.trim();
+            Err(if reason.is_empty() {
+                "could not finish the clip".into()
+            } else {
+                format!("could not finish the clip: {reason}")
+            })
+        }
     }
 }
 #[cfg(test)]
