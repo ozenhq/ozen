@@ -145,3 +145,17 @@ fn a_failed_tag_write_does_not_stop_the_transcriber() {
     tag_new(&id, "room", 150.0); // must return, not panic
     std::env::set_current_dir(back).unwrap();
 }
+
+#[test]
+fn a_failed_cast_save_is_an_error_not_a_panic() {
+    let _cwd = crate::CWD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    std::fs::create_dir(CAST).unwrap(); // the save cannot replace a directory
+    let ran = cli(&["room".to_string(), "Dana".to_string()], 100.0);
+    std::env::set_current_dir(back).unwrap();
+    assert!(ran.is_err());
+}

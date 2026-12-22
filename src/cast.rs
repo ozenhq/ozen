@@ -95,6 +95,13 @@ fn clear_if_over(last_heard: f64, now: f64) -> std::io::Result<bool> {
     Ok(false)
 }
 
+/// Writes cast.json; a failed write is an error for the command, not a panic.
+fn save(cast: &Row) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(&Value::Object(cast.clone())).expect("json") + "\n";
+    crate::crdt::write_atomic(CAST, json.as_bytes())
+        .map_err(|e| format!("could not save {CAST}: {e}"))
+}
+
 /// `ozen cast [SOURCE [NAME]]`: print the cast, clear a source, or name who is on it from the live meeting's start.
 pub fn cli(args: &[String], now: f64) -> Result<(), String> {
     let mut cast = read();
@@ -109,7 +116,7 @@ pub fn cli(args: &[String], now: f64) -> Result<(), String> {
         None => {
             // A clear tags nothing: the lines the cast named are already tagged.
             cast.remove(src);
-            crate::fixes::write(CAST, &Value::Object(cast));
+            save(&cast)?;
             println!("cleared {src}");
             return Ok(());
         }
@@ -126,14 +133,15 @@ pub fn cli(args: &[String], now: f64) -> Result<(), String> {
             );
         }
     }
-    crate::fixes::write(CAST, &Value::Object(cast.clone()));
+    save(&cast)?;
     let todo = untagged(
         &crate::fixes::lines(),
         &crate::crdt::read_map("tags.json"),
         &cast,
     );
     for (id, name) in &todo {
-        crate::ignore::tag(std::slice::from_ref(id), name);
+        crate::ignore::try_tag(std::slice::from_ref(id), name)
+            .map_err(|e| format!("could not tag {id}: {e}"))?;
     }
     println!("tagged {} lines", todo.len());
     Ok(())
