@@ -88,6 +88,44 @@ fn a_cast_that_cannot_be_removed_is_reported() {
 }
 
 #[test]
+fn a_cast_set_before_the_meeting_is_kept() {
+    let _cwd = crate::CWD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    std::fs::write(CAST, r#"{"room": {"name": "Dana", "from": 1000.0}}"#).unwrap();
+    // The previous meeting's last line is at t=100; the cast starts at t=1000, before the next meeting's first line.
+    let cleared = clear_if_over(100.0, 1001.0);
+    std::env::set_current_dir(back).unwrap();
+    assert!(!cleared.unwrap());
+    assert!(dir.path().join(CAST).exists());
+}
+
+#[test]
+fn clearing_a_source_tags_nothing() {
+    let _cwd = crate::CWD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    std::fs::write(
+        CAST,
+        r#"{"room": {"name": "Dana", "from": 100.0}, "call": {"name": "Noa", "from": 100.0}}"#,
+    )
+    .unwrap();
+    let line = json!({"id": crate::crdt::mint("call-line"), "src": "call", "t": 150.0, "e": [0.1]});
+    std::fs::write("lines.jsonl", format!("{line}\n")).unwrap();
+    let ran = cli(&["room".to_string()], 200.0);
+    let tagged = dir.path().join("tags.json").exists();
+    std::env::set_current_dir(back).unwrap();
+    assert!(ran.is_ok());
+    assert!(!tagged, "clearing room must not tag the call line");
+}
+
+#[test]
 fn a_blank_name_casts_no_one() {
     let cast = obj(json!({"room": {"name": " ", "from": 0.0}}));
     assert_eq!(who(&cast, "room", 5.0), None);

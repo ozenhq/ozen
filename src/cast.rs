@@ -76,9 +76,17 @@ pub fn end_if_over(last_heard: f64, now: f64) {
     }
 }
 
-/// Clears the cast when its meeting is over. Ok(true) only when the file was removed.
+/// Clears the cast when its meeting is over. Ok(true) only when the file was removed. A cast set before the
+/// meeting's first line counts its own `from` as heard, so it is not cleared as the previous meeting's end.
 fn clear_if_over(last_heard: f64, now: f64) -> std::io::Result<bool> {
-    if now - last_heard > crate::meetings::GAP && std::fs::exists(CAST).unwrap_or(false) {
+    if !std::fs::exists(CAST).unwrap_or(false) {
+        return Ok(false);
+    }
+    let heard = read()
+        .values()
+        .filter_map(|c| c["from"].as_f64())
+        .fold(last_heard, f64::max);
+    if now - heard > crate::meetings::GAP {
         std::fs::remove_file(CAST)?;
         return Ok(true);
     }
@@ -97,7 +105,11 @@ pub fn cli(args: &[String], now: f64) -> Result<(), String> {
     }
     match args.get(1).filter(|n| !n.trim().is_empty()) {
         None => {
+            // A clear tags nothing: the lines the cast named are already tagged.
             cast.remove(src);
+            crate::fixes::write(CAST, &Value::Object(cast));
+            println!("cleared {src}");
+            return Ok(());
         }
         Some(name) => {
             // the meeting happening now, from its first line; none yet: from now on
