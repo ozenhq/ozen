@@ -39,31 +39,26 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
 /// The worker gets the recorder's audio and key over plain HTTP, so the URL must name this LAN: a private or
 /// link-local IPv4 or IPv6 address, loopback, or a `.local` / `localhost` name. Anything else is refused.
 pub fn lan_url(url: &str) -> bool {
-    let rest = url
-        .strip_prefix("http://")
-        .or_else(|| url.strip_prefix("https://"))
-        .unwrap_or(url);
-    let authority = rest.split('/').next().unwrap_or("");
-    let host = match authority.rsplit_once(':') {
-        Some((h, port)) if port.parse::<u16>().is_ok() => h,
-        _ => authority,
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
     };
-    let host = host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_ascii_lowercase();
-    if host == "localhost" || host.ends_with(".local") {
-        return true;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
     }
-    match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(a)) => a.is_private() || a.is_loopback() || a.is_link_local(),
-        Ok(std::net::IpAddr::V6(a)) => {
+    match parsed.host() {
+        Some(url::Host::Ipv4(a)) => a.is_private() || a.is_loopback() || a.is_link_local(),
+        Some(url::Host::Ipv6(a)) => {
             let first = a.segments()[0];
             a.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
         }
-        Err(_) => false,
+        Some(url::Host::Domain(d)) => {
+            let d = d.to_ascii_lowercase();
+            d == "localhost" || d.ends_with(".local")
+        }
+        None => false,
     }
 }
+
 /// POST /decode: 16 kHz mono f32 little-endian samples, prompt and language in the query, the key in a header.
 /// 200 → {"text", "lang"}; 422 → the worker declines (a language it doesn't run): Ok(None), decode here.
 /// Any other answer is an Err whose text reads after the worker's URL, for the log line.

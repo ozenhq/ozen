@@ -81,6 +81,7 @@ fn only_lan_loopback_or_local_names_are_allowed() {
     for ok in [
         "http://192.168.1.20:8790",
         "http://10.0.0.3:8790/",
+        "http://user@192.168.1.20:8790",
         "http://172.16.5.1",
         "http://127.0.0.1:8790",
         "http://169.254.10.10:8790",
@@ -96,7 +97,6 @@ fn only_lan_loopback_or_local_names_are_allowed() {
         "http://8.8.8.8:8790",
         "http://203.0.113.7:8790",
         "http://example.com:8790",
-        "http://user@192.168.1.20:8790",
         "http://[2001:db8::1]:8790",
         "ftp://192.168.1.20",
     ] {
