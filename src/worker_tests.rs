@@ -154,3 +154,14 @@ fn health_reports_a_broken_worker_json_at_once() {
             .contains("not valid JSON")
     );
 }
+
+#[test]
+fn a_status_older_than_worker_json_is_not_shown() {
+    use std::time::{Duration, SystemTime};
+    let now = SystemTime::now();
+    let earlier = now - Duration::from_secs(60);
+    assert!(status_is_stale(Some(now), Some(earlier)));
+    assert!(!status_is_stale(Some(earlier), Some(now)));
+    assert!(!status_is_stale(None, Some(now)));
+    assert!(!status_is_stale(Some(now), None));
+}

@@ -89,9 +89,25 @@ pub fn health() -> String {
         Err(_) => "worker: off".into(),
         Ok(bytes) => match config_problem(&bytes) {
             Some(problem) => format!("worker: {problem}"),
-            None => health_line(true, &std::fs::read_to_string(STATUS).unwrap_or_default()),
+            None => {
+                let mtime = |path: &str| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+                let status = if status_is_stale(mtime(CONFIG), mtime(STATUS)) {
+                    String::new() // worker.json changed after the last clip: its status is not about this address
+                } else {
+                    std::fs::read_to_string(STATUS).unwrap_or_default()
+                };
+                health_line(true, &status)
+            }
         },
     }
+}
+
+/// The status is older than worker.json, so it describes an earlier address or key.
+pub fn status_is_stale(
+    config: Option<std::time::SystemTime>,
+    status: Option<std::time::SystemTime>,
+) -> bool {
+    matches!((config, status), (Some(c), Some(s)) if c > s)
 }
 
 /// What is wrong with worker.json, in the words the user sees, or None when it has a url and a key.
