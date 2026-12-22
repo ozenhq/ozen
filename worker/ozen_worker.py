@@ -55,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(given, self.server.key.encode("utf-8")):
             return self.answer(403, b"wrong key: the key in worker.json must match the key the worker was started with")
         if url.path != "/decode":
-            return self.answer(404, b"the address in worker.json is not an Ozen worker: check it")
+            return self.answer(404, b"the address in worker.json is not an Ozen worker: check the port in worker.json")
         try:
             length = int(self.headers.get("content-length", ""))
         except ValueError:
@@ -63,7 +63,7 @@ class Handler(BaseHTTPRequestHandler):
         if length < 0:
             return self.answer(411, b"the clip could not be sent: this is an Ozen bug, not your setup")
         if length == 0:
-            return self.answer(400, b"the clip was empty; this Mac decodes it instead")
+            return self.answer(400, b"this Mac sent an empty clip, which is an Ozen bug; this Mac decodes it instead")
         q = dict(urllib.parse.parse_qsl(url.query))
         clip = np.frombuffer(self.rfile.read(length), "<f4")
         t = time.time()
@@ -71,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
             r = decode(self.server.model, clip, q.get("prompt", ""), q.get("lang", "he"))
         except Exception as e:  # keep the server up; the recorder decodes this clip itself
             print(f"decode failed for a {len(clip) / SR:.1f}s clip: {e!r}", file=sys.stderr, flush=True)
-            return self.answer(500, b"the worker failed on this clip; this Mac decodes it instead")
+            return self.answer(500, b"the worker failed on this clip, not this Mac; this Mac decodes it instead")
         print(f"{len(clip) / SR:.1f}s clip in {time.time() - t:.1f}s: {'declined' if r is None else r[1]}", flush=True)
         if r is None:
             return self.answer(422)

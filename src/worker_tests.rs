@@ -113,9 +113,12 @@ fn health_says_off_up_down_declined_or_waiting() {
     assert_eq!(
         health_line(
             true,
-            "down 14:03:22 did not answer (is it on, and on this network)\n"
+            "down 2026-12-22T14:03:22 did not answer; check the worker is running and on this network\n"
         ),
-        "worker: down since 14:03:22: did not answer (is it on, and on this network)"
+        "worker: down since 2026-12-22T14:03:22: did not answer; check the worker is running and on this network"
     );
-    assert_eq!(health_line(true, "declined he\n"), "worker: declined he");
+    assert_eq!(
+        health_line(true, "declined he\n"),
+        "worker: declined Hebrew clips"
+    );
 }

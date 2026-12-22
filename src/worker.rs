@@ -18,11 +18,11 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
         return None; // no worker.json: the worker is off
     };
     let Ok(cfg) = serde_json::from_slice::<Value>(&bytes) else {
-        fail("worker.json is not valid JSON");
+        fail("worker.json is not valid JSON; see the example in the README");
         return None;
     };
     let Some(url) = cfg["url"].as_str() else {
-        fail("worker.json has no \"url\"");
+        fail("worker.json has no url; add {\"url\": \"http://<address>:8790\"}");
         return None;
     };
     if DOWN.lock().ok()?.is_some_and(|t| t.elapsed() < RETRY) {
@@ -35,7 +35,7 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
         return None;
     }
     let Some(key) = cfg["key"].as_str() else {
-        fail("worker.json has no \"key\"; copy the key the worker was started with");
+        fail("worker.json has no key; add {\"key\": \"<the key the worker was started with>\"}");
         return None;
     };
     match post(url, key, clip, prompt, lang) {
@@ -60,12 +60,21 @@ fn fail(reason: &str) {
     if let Ok(mut down) = DOWN.lock() {
         *down = Some(Instant::now());
     }
-    let time = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
+    let time = jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M:%S").to_string();
     set_status(&format!("down {time} {}", reason.replace('\n', " ")));
 }
 
 fn set_status(line: &str) {
     let _ = std::fs::write(STATUS, format!("{line}\n")); // best effort: health shows what it can
+}
+
+/// The name of a language code the worker answers for, for the health line; other codes are shown as they are.
+fn language_name(code: &str) -> &str {
+    match code {
+        "he" => "Hebrew",
+        "en" => "English",
+        other => other,
+    }
 }
 
 /// The line `ozen health` prints for the worker, from whether worker.json exists and the recorder's last status.
@@ -77,7 +86,9 @@ pub fn health_line(configured: bool, status: &str) -> String {
     match (parts.next(), parts.next(), parts.next()) {
         (Some("up"), _, _) => "worker: up".into(),
         (Some("down"), Some(time), Some(error)) => format!("worker: down since {time}: {error}"),
-        (Some("declined"), Some(lang), _) => format!("worker: declined {lang}"),
+        (Some("declined"), Some(lang), _) => {
+            format!("worker: declined {} clips", language_name(lang))
+        }
         _ => "worker: set, no clip sent yet".into(),
     }
 }
@@ -139,14 +150,17 @@ fn post(
         .query("prompt", prompt)
         .query("lang", lang)
         .send(&body[..])
-        .map_err(|_| "did not answer (is it on, and on this network)".to_string())?;
+        .map_err(|_| {
+            "did not answer; check the worker is running and on this network".to_string()
+        })?;
     match res.status().as_u16() {
         200 => {
             let text = res
                 .body_mut()
                 .read_to_string()
-                .map_err(|_| "answered, but the answer could not be read".to_string())?;
-            let unreadable = "sent an answer Ozen could not read";
+                .map_err(|_| "the worker answered, but its answer could not be read; update the worker or Ozen".to_string())?;
+            let unreadable =
+                "the worker sent an answer Ozen does not understand; update the worker or Ozen";
             let v: Value = serde_json::from_str(&text).map_err(|_| unreadable.to_string())?;
             match (v["text"].as_str(), v["lang"].as_str()) {
                 (Some(t), Some(l)) => Ok(Some((t.into(), l.into()))),
