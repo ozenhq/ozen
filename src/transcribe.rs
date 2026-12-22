@@ -490,12 +490,11 @@ impl Transcriber {
             }
             let text = text::corrected(&heard, &replace);
             let ts = chrono::DateTime::from_timestamp_millis(((t_chunk + start) * 1000.0) as i64)
-                .map(|t| {
+                .map_or_default(|t| {
                     t.with_timezone(&chrono::Local)
                         .format("%H:%M:%S")
                         .to_string()
-                })
-                .unwrap_or_default();
+                });
             let line = format!("[{ts}] {spk} ({}): {text}", source(tag));
             writeln!(fh, "{line}")?;
             println!("{line}");

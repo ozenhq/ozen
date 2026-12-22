@@ -480,7 +480,7 @@ define_class!(
         #[unsafe(method(textView:clickedOnLink:atIndex:))]
         fn clicked_on_link(&self, view: &NSTextView, link: &AnyObject, _index: usize) -> objc2::runtime::Bool {
             let Ok(url) = link.downcast_ref::<objc2_foundation::NSURL>().ok_or(()) else { return objc2::runtime::Bool::NO };
-            let (host, last) = (url.host().map(|h| h.to_string()), url.lastPathComponent().map(|c| c.to_string()).unwrap_or_default());
+            let (host, last) = (url.host().map(|h| h.to_string()), url.lastPathComponent().map_or_default(|c| c.to_string()));
             match host.as_deref() {
                 Some("fix") => {
                     self.fix_text(&last);
@@ -521,7 +521,7 @@ define_class!(
 
         #[unsafe(method_id(tableView:objectValueForTableColumn:row:))]
         fn value(&self, _t: &objc2_app_kit::NSTableView, col: Option<&objc2_app_kit::NSTableColumn>, row: isize) -> Option<Retained<AnyObject>> {
-            let id = col.map(|c| c.identifier().to_string()).unwrap_or_default();
+            let id = col.map_or_default(|c| c.identifier().to_string());
             let cell = meeting_cell(&self.ivars().meetings.borrow(), &id, row as usize);
             Some(Retained::into_super(Retained::into_super(NSString::from_str(&cell))))
         }

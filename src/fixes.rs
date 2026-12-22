@@ -212,8 +212,7 @@ pub fn show(n: usize) {
         let id = str_of(r, "id");
         let t = r["t"].as_f64().unwrap_or(0.0);
         let ts = jiff::Timestamp::from_millisecond((t * 1000.0) as i64)
-            .map(|s| s.to_zoned(tz.clone()).strftime("%H:%M:%S").to_string())
-            .unwrap_or_default();
+            .map_or_default(|s| s.to_zoned(tz.clone()).strftime("%H:%M:%S").to_string());
         let tag = tags
             .get(id)
             .and_then(Value::as_str)
