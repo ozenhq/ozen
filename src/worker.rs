@@ -23,8 +23,13 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
     if down_lock().is_some_and(|t| t.elapsed() < RETRY) {
         return None; // after a failure, the worker is skipped for a minute: no repeated log line per clip
     }
-    let Ok(bytes) = std::fs::read(CONFIG) else {
-        return None; // no worker.json: the worker is off
+    let bytes = match std::fs::read(CONFIG) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None, // no worker.json: the worker is off
+        Err(_) => {
+            fail("worker.json cannot be read");
+            return None;
+        }
     };
     if let Some(problem) = config_problem(&bytes) {
         fail(problem);
@@ -86,7 +91,8 @@ pub fn health_line(configured: bool, status: &str) -> String {
 /// The worker line of `ozen health`.
 pub fn health() -> String {
     match std::fs::read(CONFIG) {
-        Err(_) => "worker: off".into(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "worker: off".into(),
+        Err(e) => format!("worker: worker.json cannot be read ({:?})", e.kind()),
         Ok(bytes) => match config_problem(&bytes) {
             Some(problem) => format!("worker: {problem}"),
             None => {
@@ -197,7 +203,8 @@ fn post(
                 transport_kind(&e)
             )
         })?;
-    match res.status().as_u16() {
+    let status = res.status().as_u16();
+    match status {
         200 => {
             let text = res.body_mut().read_to_string().map_err(|e| {
                 format!(
@@ -215,13 +222,17 @@ fn post(
         }
         422 => Ok(None),
         _ => {
+            // Only the worker's own replies are shown; any other server (a proxy, a web page) gets a plain sentence.
+            let own = matches!(status, 400 | 403 | 404 | 411 | 500);
             let reason = res.body_mut().read_to_string().unwrap_or_default();
             let reason = reason.trim();
-            Err(if reason.is_empty() {
+            Err(if own && !reason.is_empty() {
+                format!("the worker could not finish the clip: {reason}")
+            } else if own {
                 "the worker could not finish the clip; check the worker's window for an error"
                     .into()
             } else {
-                format!("the worker could not finish the clip: {reason}")
+                "the worker sent an unexpected reply; check that the address in worker.json is an Ozen worker".into()
             })
         }
     }

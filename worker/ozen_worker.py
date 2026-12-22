@@ -65,7 +65,10 @@ class Handler(BaseHTTPRequestHandler):
         if length == 0:
             return self.answer(400, b"this Mac sent an empty clip: this is an Ozen bug; update Ozen. This Mac decodes it instead")
         q = dict(urllib.parse.parse_qsl(url.query))
-        clip = np.frombuffer(self.rfile.read(length), "<f4")
+        raw = self.rfile.read(length)
+        if len(raw) % 4:
+            return self.answer(400, b"the clip is not whole samples: this is an Ozen bug; update Ozen. This Mac decodes it instead")
+        clip = np.frombuffer(raw, "<f4")
         t = time.time()
         try:
             r = decode(self.server.model, clip, q.get("prompt", ""), q.get("lang", "he"))

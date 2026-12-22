@@ -45,6 +45,11 @@ class Answers(unittest.TestCase):
         self.assertTrue(reply.startswith(b"HTTP/1.0 411") or reply.startswith(b"HTTP/1.1 411"), reply[:80])
         self.assertIn(b"could not be sent", reply)
 
+    def test_a_clip_that_is_not_whole_samples_is_400(self):
+        status, text = self.post({"x-ozen-key": "k1", "content-length": "3"}, body=b"\0\0\0")
+        self.assertEqual(status, 400)
+        self.assertIn("not whole samples", text)
+
     def test_a_non_ascii_key_is_refused_not_dropped(self):
         import socket
         with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
