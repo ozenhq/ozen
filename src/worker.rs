@@ -72,7 +72,9 @@ fn fail(reason: &str) {
 }
 
 fn set_status(line: &str) {
-    let _ = std::fs::write(STATUS, format!("{line}\n")); // best effort: health shows what it can
+    if let Err(e) = std::fs::write(STATUS, format!("{line}\n")) {
+        eprintln!("worker: could not record the worker state for ozen health ({e})");
+    }
 }
 
 /// The line `ozen health` prints for the worker, from whether worker.json exists and the recorder's last status.
