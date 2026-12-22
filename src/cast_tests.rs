@@ -130,3 +130,18 @@ fn a_blank_name_casts_no_one() {
     let cast = obj(json!({"room": {"name": " ", "from": 0.0}}));
     assert_eq!(who(&cast, "room", 5.0), None);
 }
+
+#[test]
+fn a_failed_tag_write_does_not_stop_the_transcriber() {
+    let _cwd = crate::CWD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let back = std::env::current_dir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    std::fs::write(CAST, r#"{"room": {"name": "Dana", "from": 100.0}}"#).unwrap();
+    std::fs::create_dir("tags.json").unwrap(); // the write cannot replace a directory
+    let id = crate::crdt::mint("line");
+    tag_new(&id, "room", 150.0); // must return, not panic
+    std::env::set_current_dir(back).unwrap();
+}

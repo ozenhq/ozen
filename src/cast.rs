@@ -63,7 +63,9 @@ pub fn tag_new(id: &str, src: &str, t: f64) {
     if let Some(name) = who(&read(), src, t) {
         // ponytail: read-modify-write of tags.json like every other tagger; a tag the panel writes in the same
         // millisecond can be lost. Add a file lock in ignore::tag if that ever shows up.
-        crate::ignore::tag(&[id.to_string()], name);
+        if let Err(e) = crate::ignore::try_tag(&[id.to_string()], name) {
+            eprintln!("cast: could not tag {id}: {e}");
+        }
     }
 }
 

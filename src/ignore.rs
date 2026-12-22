@@ -43,11 +43,16 @@ const DEFAULT_THRESHOLD: f32 = 0.4; // src/train.rs's until it has calibrated on
 
 /// Tag `ids` as `name` (empty clears) in tags.json, keeping every other tag.
 pub fn tag(ids: &[String], name: &str) {
+    try_tag(ids, name).expect("write tags.json");
+}
+
+/// `tag`, but a failed write is returned, not panicked on: the transcriber must survive a full disk.
+pub fn try_tag(ids: &[String], name: &str) -> Result<(), String> {
     let mut tags = crate::crdt::read_map(TAGS);
     for id in ids {
         tags.insert(id.clone(), name.trim().into());
     }
-    crate::crdt::write_map(TAGS, &tags).expect("write tags.json");
+    crate::crdt::write_map(TAGS, &tags)
 }
 
 fn unit(v: &Value) -> Option<Vec<f32>> {
