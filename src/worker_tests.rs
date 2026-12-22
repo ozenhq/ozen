@@ -62,7 +62,7 @@ fn a_declined_clip_is_decoded_here_and_an_error_is_an_error() {
     assert!(
         post(&url, "", &[0.0], "", "he")
             .unwrap_err()
-            .contains("403")
+            .contains("refused")
     );
     h.join().unwrap();
 }
@@ -74,4 +74,32 @@ fn nothing_listening_is_an_error() {
         .unwrap()
         .port(); // freed on drop
     assert!(post(&format!("http://127.0.0.1:{port}"), "", &[0.0], "", "he").is_err());
+}
+
+#[test]
+fn only_lan_loopback_or_local_names_are_allowed() {
+    for ok in [
+        "http://192.168.1.20:8790",
+        "http://10.0.0.3:8790/",
+        "http://172.16.5.1",
+        "http://127.0.0.1:8790",
+        "http://169.254.10.10:8790",
+        "http://mac-studio.local:8790",
+        "http://localhost:8790",
+        "http://[fd00::1]:8790",
+        "http://[fe80::1]:8790",
+        "http://[::1]:8790",
+    ] {
+        assert!(lan_url(ok), "{ok} should be allowed");
+    }
+    for bad in [
+        "http://8.8.8.8:8790",
+        "http://203.0.113.7:8790",
+        "http://example.com:8790",
+        "http://user@192.168.1.20:8790",
+        "http://[2001:db8::1]:8790",
+        "ftp://192.168.1.20",
+    ] {
+        assert!(!lan_url(bad), "{bad} should be refused");
+    }
 }

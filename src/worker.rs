@@ -16,17 +16,57 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
     if DOWN.lock().ok()?.is_some_and(|t| t.elapsed() < RETRY) {
         return None;
     }
+    if !lan_url(url) {
+        eprintln!(
+            "worker.json: {url} is not a LAN address (a private IP, localhost or a .local name); decoding here"
+        );
+        *DOWN.lock().ok()? = Some(Instant::now());
+        return None;
+    }
     match post(url, cfg["key"].as_str().unwrap_or(""), clip, prompt, lang) {
         Ok(r) => r,
         Err(e) => {
-            println!("worker {url}: {e}; decoding here for {}s", RETRY.as_secs());
+            eprintln!(
+                "worker at {url} {e}. Decoding here for {} s.",
+                RETRY.as_secs()
+            );
             *DOWN.lock().ok()? = Some(Instant::now());
             None
         }
     }
 }
+
+/// The worker gets the recorder's audio and key over plain HTTP, so the URL must name this LAN: a private or
+/// link-local IPv4 or IPv6 address, loopback, or a `.local` / `localhost` name. Anything else is refused.
+pub fn lan_url(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .unwrap_or(url);
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = match authority.rsplit_once(':') {
+        Some((h, port)) if port.parse::<u16>().is_ok() => h,
+        _ => authority,
+    };
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".local") {
+        return true;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(a)) => a.is_private() || a.is_loopback() || a.is_link_local(),
+        Ok(std::net::IpAddr::V6(a)) => {
+            let first = a.segments()[0];
+            a.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+        }
+        Err(_) => false,
+    }
+}
 /// POST /decode: 16 kHz mono f32 little-endian samples, prompt and language in the query, the key in a header.
 /// 200 → {"text", "lang"}; 422 → the worker declines (a language it doesn't run): Ok(None), decode here.
+/// Any other answer is an Err whose text reads after the worker's URL, for the log line.
 fn post(
     url: &str,
     key: &str,
@@ -47,19 +87,23 @@ fn post(
         .query("prompt", prompt)
         .query("lang", lang)
         .send(&body[..])
-        .map_err(|e| e.to_string())?;
-    let status = res.status().as_u16();
-    let text = res.body_mut().read_to_string().map_err(|e| e.to_string())?;
-    match status {
+        .map_err(|e| format!("did not answer ({e}); is it on, and on this network?"))?;
+    match res.status().as_u16() {
         200 => {
-            let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            let text = res
+                .body_mut()
+                .read_to_string()
+                .map_err(|_| "answered, but the answer could not be read".to_string())?;
+            let v: Value = serde_json::from_str(&text)
+                .map_err(|_| "sent an answer Ozen cannot read".to_string())?;
             match (v["text"].as_str(), v["lang"].as_str()) {
                 (Some(t), Some(l)) => Ok(Some((t.into(), l.into()))),
-                _ => Err(format!("bad answer {text:?}")),
+                _ => Err("sent an answer Ozen cannot read".into()),
             }
         }
         422 => Ok(None),
-        s => Err(format!("HTTP {s}: {}", text.trim())),
+        403 => Err("refused the clip: the key in worker.json does not match the worker's OZEN_WORKER_KEY, or this Mac is not on its network".into()),
+        s => Err(format!("answered with HTTP {s}")),
     }
 }
 #[cfg(test)]

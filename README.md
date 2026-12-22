@@ -208,16 +208,23 @@ LAN-only Mac's code makes the new one LAN-only too.
 When this Mac can't keep up (`ozen health` says the transcriber is catching up), let a stronger computer on the same
 network run Whisper for it:
 
-1. On that computer (Linux, macOS or Windows, with [uv](https://docs.astral.sh/uv/)), in a copy of this repo:
-   `OZEN_WORKER_KEY=<a long random key> uv run worker/ozen_worker.py --device cuda` (`--device cpu` without an
-   NVIDIA GPU; a CPU is usually slower than this Mac). The first run downloads the model (~1.6 GB). Open port 8790 in
-   its firewall for the local network.
-2. On this Mac, in the data dir, write `worker.json`: `{"url": "http://<worker address>:8790", "key": "<the same key>"}`.
+1. On that computer (Linux, macOS or Windows, with [uv](https://docs.astral.sh/uv/)), in a copy of this repo, start the
+   worker with a key you make, for example `openssl rand -hex 32`:
+   - macOS / Linux: `OZEN_WORKER_KEY=<key> uv run worker/ozen_worker.py --device cuda`
+   - Windows (PowerShell): `$env:OZEN_WORKER_KEY="<key>"; uv run worker/ozen_worker.py --device cuda`
+
+   Use `--device cpu` without an NVIDIA GPU; a CPU is usually slower than this Mac. The first run downloads the model
+   (~1.6 GB). Open port 8790 in its firewall for the local network only.
+2. On this Mac, write `worker.json` in Ozen's data folder (the folder that holds `chunks/`; from a checkout, the repo
+   folder): `{"url": "http://<worker address>:8790", "key": "<the same key>"}`.
 
 The transcriber reads `worker.json` for every clip, so no restart is needed; delete it to stop. Clips the worker
 declines (not Hebrew) are transcribed here, and after a failure the Mac transcribes here for a minute before it tries
-the worker again. The audio goes over plain HTTP on your network: the worker serves only private addresses, and only
-with the key.
+the worker again.
+
+**The link is LAN-only.** The audio and the key go over plain HTTP. Ozen refuses a `worker.json` URL that is not a
+private or link-local address, loopback, or a `.local` / `localhost` name, and the worker serves only private
+addresses. The key is the only guard on the link: use it only on a network you trust. TLS is not supported yet.
 
 ## Use
 

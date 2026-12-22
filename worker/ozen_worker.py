@@ -50,15 +50,27 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         url = urllib.parse.urlsplit(self.path)
         if not ipaddress.ip_address(self.client_address[0]).is_private:
-            return self.answer(403, b"not on the local network")
+            return self.answer(403, b"not on this worker's local network: connect the recorder's Mac to the same network")
         if not hmac.compare_digest(self.headers.get("x-ozen-key", ""), self.server.key):
-            return self.answer(403, b"wrong key")
+            return self.answer(403, b"wrong key: copy the key from worker.json on the recorder's Mac into OZEN_WORKER_KEY")
         if url.path != "/decode":
-            return self.answer(404)
+            return self.answer(404, b"unknown path: the worker answers POST /decode only")
+        try:
+            length = int(self.headers.get("content-length", ""))
+        except ValueError:
+            length = -1
+        if length < 0:
+            return self.answer(411, b"send the clip with a content-length header")
+        if length == 0:
+            return self.answer(400, b"the clip is empty")
         q = dict(urllib.parse.parse_qsl(url.query))
-        clip = np.frombuffer(self.rfile.read(int(self.headers["content-length"])), "<f4")
+        clip = np.frombuffer(self.rfile.read(length), "<f4")
         t = time.time()
-        r = decode(self.server.model, clip, q.get("prompt", ""), q.get("lang", "he"))
+        try:
+            r = decode(self.server.model, clip, q.get("prompt", ""), q.get("lang", "he"))
+        except Exception as e:  # keep the server up; the recorder decodes this clip itself
+            print(f"decode failed for a {len(clip) / SR:.1f}s clip: {e!r}", file=sys.stderr, flush=True)
+            return self.answer(500, b"the worker failed on this clip; see the worker's log")
         print(f"{len(clip) / SR:.1f}s clip in {time.time() - t:.1f}s: {'declined' if r is None else r[1]}", flush=True)
         if r is None:
             return self.answer(422)
