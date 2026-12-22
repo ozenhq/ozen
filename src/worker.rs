@@ -14,6 +14,9 @@ const STATUS: &str = "worker.status";
 
 /// (text, language) from the worker, or None to decode here: no worker set, it is down, or it declined the clip.
 pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)> {
+    if DOWN.lock().ok()?.is_some_and(|t| t.elapsed() < RETRY) {
+        return None; // after a failure, the worker is skipped for a minute: no repeated log line per clip
+    }
     let Ok(bytes) = std::fs::read(CONFIG) else {
         return None; // no worker.json: the worker is off
     };
@@ -25,9 +28,6 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
         fail("worker.json has no url; add {\"url\": \"http://<address>:8790\"}");
         return None;
     };
-    if DOWN.lock().ok()?.is_some_and(|t| t.elapsed() < RETRY) {
-        return None;
-    }
     if !lan_url(url) {
         fail(
             "the address in worker.json is not on this network (use a private IP, localhost or a .local name)",
