@@ -210,8 +210,9 @@ network run Whisper for it:
 
 1. On that computer (Linux, macOS or Windows, with [uv](https://docs.astral.sh/uv/)), in a copy of this repo, start the
    worker with a key you make, for example `openssl rand -hex 32`:
-   - macOS / Linux: `OZEN_WORKER_KEY=<key> uv run worker/ozen_worker.py --device cuda`
-   - Windows (PowerShell): `$env:OZEN_WORKER_KEY="<key>"; uv run worker/ozen_worker.py --device cuda`
+   - macOS: `OZEN_WORKER_KEY=<key> uv run worker/ozen_worker.py --device cpu` (no CUDA on a Mac)
+   - Linux: `OZEN_WORKER_KEY=<key> uv run worker/ozen_worker.py --device cuda` (with an NVIDIA GPU; `cpu` without one)
+   - Windows (PowerShell, NVIDIA GPU): `$env:OZEN_WORKER_KEY="<key>"; uv run worker/ozen_worker.py --device cuda`
 
    Use `--device cpu` without an NVIDIA GPU; a CPU is usually slower than this Mac. The first run downloads the model
    (~1.6 GB). Open port 8790 in its firewall for the local network only.
