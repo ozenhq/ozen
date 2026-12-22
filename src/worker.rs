@@ -9,12 +9,17 @@ const CONFIG: &str = "worker.json";
 const TIMEOUT: Duration = Duration::from_secs(60); // a 30s clip with every temperature fallback on a slow worker
 const RETRY: Duration = Duration::from_secs(60); // after a failure, decode here this long before trying again
 static DOWN: Mutex<Option<Instant>> = Mutex::new(None);
-/// The recorder's worker state, for `ozen health` (another process): `up`, `down <time> <error>` or `declined <lang>`.
+
+/// The backoff state. A poisoned lock (a panic while it was held) still returns its value: the worker must not be skipped silently.
+fn down_lock() -> std::sync::MutexGuard<'static, Option<Instant>> {
+    DOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// The recorder's worker state, for `ozen health` (another process): `up`, `down <time> <error>` or `declined`.
 const STATUS: &str = "worker.status";
 
 /// (text, language) from the worker, or None to decode here: no worker set, it is down, or it declined the clip.
 pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)> {
-    if DOWN.lock().ok()?.is_some_and(|t| t.elapsed() < RETRY) {
+    if down_lock().is_some_and(|t| t.elapsed() < RETRY) {
         return None; // after a failure, the worker is skipped for a minute: no repeated log line per clip
     }
     let Ok(bytes) = std::fs::read(CONFIG) else {
@@ -44,7 +49,7 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
             Some(r)
         }
         Ok(None) => {
-            set_status(&format!("declined {lang}"));
+            set_status("declined");
             None
         }
         Err(e) => {
@@ -56,25 +61,17 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
 
 /// A worker failure: say so once, start the backoff, and record it for `ozen health`.
 fn fail(reason: &str) {
-    eprintln!("worker: {reason}; decoding here for {} s", RETRY.as_secs());
-    if let Ok(mut down) = DOWN.lock() {
-        *down = Some(Instant::now());
-    }
+    eprintln!(
+        "worker: {reason}; this Mac decodes it instead for {} s",
+        RETRY.as_secs()
+    );
+    *down_lock() = Some(Instant::now());
     let time = jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M:%S").to_string();
     set_status(&format!("down {time} {}", reason.replace('\n', " ")));
 }
 
 fn set_status(line: &str) {
     let _ = std::fs::write(STATUS, format!("{line}\n")); // best effort: health shows what it can
-}
-
-/// The name of a language code the worker answers for, for the health line; other codes are shown as they are.
-fn language_name(code: &str) -> &str {
-    match code {
-        "he" => "Hebrew",
-        "en" => "English",
-        other => other,
-    }
 }
 
 /// The line `ozen health` prints for the worker, from whether worker.json exists and the recorder's last status.
@@ -86,9 +83,7 @@ pub fn health_line(configured: bool, status: &str) -> String {
     match (parts.next(), parts.next(), parts.next()) {
         (Some("up"), _, _) => "worker: up".into(),
         (Some("down"), Some(time), Some(error)) => format!("worker: down since {time}: {error}"),
-        (Some("declined"), Some(lang), _) => {
-            format!("worker: declined {} clips", language_name(lang))
-        }
+        (Some("declined"), _, _) => "worker: declined a clip that was not Hebrew".into(),
         _ => "worker: set, no clip sent yet".into(),
     }
 }
@@ -127,6 +122,17 @@ pub fn lan_url(url: &str) -> bool {
     }
 }
 
+/// A transport failure in plain words: the kind only, never the URL or the key.
+fn transport_kind(e: &ureq::Error) -> &'static str {
+    match e {
+        ureq::Error::Timeout(_) => "timed out",
+        ureq::Error::HostNotFound => "address not found",
+        ureq::Error::ConnectionFailed => "connection failed",
+        ureq::Error::Io(_) => "network error",
+        _ => "request failed",
+    }
+}
+
 /// POST /decode: 16 kHz mono f32 little-endian samples, prompt and language in the query, the key in a header.
 /// 200 → {"text", "lang"}; 422 → the worker declines (a language it doesn't run): Ok(None), decode here.
 /// Any other answer is an Err whose text reads after the worker's URL, for the log line.
@@ -150,15 +156,20 @@ fn post(
         .query("prompt", prompt)
         .query("lang", lang)
         .send(&body[..])
-        .map_err(|_| {
-            "did not answer; check the worker is running and on this network".to_string()
+        .map_err(|e| {
+            format!(
+                "did not answer ({}): check the worker is running, and that this Mac and the worker are on the same network",
+                transport_kind(&e)
+            )
         })?;
     match res.status().as_u16() {
         200 => {
-            let text = res
-                .body_mut()
-                .read_to_string()
-                .map_err(|_| "the worker answered, but its answer could not be read; update the worker or Ozen".to_string())?;
+            let text = res.body_mut().read_to_string().map_err(|e| {
+                format!(
+                    "the worker's answer could not be read ({}); update the worker or Ozen",
+                    transport_kind(&e)
+                )
+            })?;
             let unreadable =
                 "the worker sent an answer Ozen does not understand; update the worker or Ozen";
             let v: Value = serde_json::from_str(&text).map_err(|_| unreadable.to_string())?;
@@ -172,9 +183,10 @@ fn post(
             let reason = res.body_mut().read_to_string().unwrap_or_default();
             let reason = reason.trim();
             Err(if reason.is_empty() {
-                "could not finish the clip".into()
+                "the worker could not finish the clip; check the worker's window for an error"
+                    .into()
             } else {
-                format!("refused or could not finish the clip: {reason}")
+                format!("the worker could not finish the clip: {reason}")
             })
         }
     }

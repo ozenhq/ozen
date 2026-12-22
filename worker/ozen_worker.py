@@ -61,9 +61,9 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             length = -1
         if length < 0:
-            return self.answer(411, b"the clip could not be sent: this is an Ozen bug, not your setup")
+            return self.answer(411, b"the clip could not be sent: this is an Ozen bug; update Ozen. This Mac decodes it instead")
         if length == 0:
-            return self.answer(400, b"this Mac sent an empty clip, which is an Ozen bug; this Mac decodes it instead")
+            return self.answer(400, b"this Mac sent an empty clip: this is an Ozen bug; update Ozen. This Mac decodes it instead")
         q = dict(urllib.parse.parse_qsl(url.query))
         clip = np.frombuffer(self.rfile.read(length), "<f4")
         t = time.time()
@@ -71,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
             r = decode(self.server.model, clip, q.get("prompt", ""), q.get("lang", "he"))
         except Exception as e:  # keep the server up; the recorder decodes this clip itself
             print(f"decode failed for a {len(clip) / SR:.1f}s clip: {e!r}", file=sys.stderr, flush=True)
-            return self.answer(500, b"the worker failed on this clip, not this Mac; this Mac decodes it instead")
+            return self.answer(500, b"the worker failed on this clip: check the worker's window for the error. This Mac decodes it instead")
         print(f"{len(clip) / SR:.1f}s clip in {time.time() - t:.1f}s: {'declined' if r is None else r[1]}", flush=True)
         if r is None:
             return self.answer(422)

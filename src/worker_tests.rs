@@ -62,7 +62,7 @@ fn a_declined_clip_is_decoded_here_and_an_error_is_an_error() {
     assert!(
         post(&url, "", &[0.0], "", "he")
             .unwrap_err()
-            .contains("refused")
+            .contains("could not finish")
     );
     h.join().unwrap();
 }
@@ -118,7 +118,19 @@ fn health_says_off_up_down_declined_or_waiting() {
         "worker: down since 2026-12-22T14:03:22: did not answer; check the worker is running and on this network"
     );
     assert_eq!(
-        health_line(true, "declined he\n"),
-        "worker: declined Hebrew clips"
+        health_line(true, "declined\n"),
+        "worker: declined a clip that was not Hebrew"
     );
+}
+
+#[test]
+fn a_poisoned_backoff_lock_is_recovered_not_skipped() {
+    let _ = std::thread::spawn(|| {
+        let _held = DOWN.lock().unwrap();
+        panic!("poison the lock");
+    })
+    .join();
+    assert!(DOWN.is_poisoned());
+    *down_lock() = None; // the guard is recovered: a later failure or retry still works
+    assert!(down_lock().is_none());
 }
