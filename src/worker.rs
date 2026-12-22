@@ -26,12 +26,14 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
     let Ok(bytes) = std::fs::read(CONFIG) else {
         return None; // no worker.json: the worker is off
     };
+    if let Some(problem) = config_problem(&bytes) {
+        fail(problem);
+        return None;
+    }
     let Ok(cfg) = serde_json::from_slice::<Value>(&bytes) else {
-        fail("worker.json is not valid JSON; see the example in the README");
         return None;
     };
-    let Some(url) = cfg["url"].as_str() else {
-        fail("worker.json has no url; add {\"url\": \"http://<address>:8790\"}");
+    let (Some(url), Some(key)) = (cfg["url"].as_str(), cfg["key"].as_str()) else {
         return None;
     };
     if !lan_url(url) {
@@ -40,10 +42,6 @@ pub fn decode(clip: &[f32], prompt: &str, lang: &str) -> Option<(String, String)
         );
         return None;
     }
-    let Some(key) = cfg["key"].as_str() else {
-        fail("worker.json has no key; add {\"key\": \"<the key the worker was started with>\"}");
-        return None;
-    };
     match post(url, key, clip, prompt, lang) {
         Ok(Some(r)) => {
             set_status("up");
@@ -93,10 +91,29 @@ pub fn health_line(configured: bool, status: &str) -> String {
 
 /// The worker line of `ozen health`.
 pub fn health() -> String {
-    health_line(
-        std::path::Path::new(CONFIG).exists(),
-        &std::fs::read_to_string(STATUS).unwrap_or_default(),
-    )
+    match std::fs::read(CONFIG) {
+        Err(_) => "worker: off".into(),
+        Ok(bytes) => match config_problem(&bytes) {
+            Some(problem) => format!("worker: {problem}"),
+            None => health_line(true, &std::fs::read_to_string(STATUS).unwrap_or_default()),
+        },
+    }
+}
+
+/// What is wrong with worker.json, in the words the user sees, or None when it has a url and a key.
+pub fn config_problem(bytes: &[u8]) -> Option<&'static str> {
+    let Ok(cfg) = serde_json::from_slice::<Value>(bytes) else {
+        return Some("worker.json is not valid JSON; see the example in the README");
+    };
+    if cfg["url"].as_str().is_none() {
+        return Some("worker.json has no url; add {\"url\": \"http://<address>:8790\"}");
+    }
+    if cfg["key"].as_str().is_none() {
+        return Some(
+            "worker.json has no key; add {\"key\": \"<the key the worker was started with>\"}",
+        );
+    }
+    None
 }
 
 /// The worker gets the recorder's audio and key over plain HTTP, so the URL must name this LAN: a private or

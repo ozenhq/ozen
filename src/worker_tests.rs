@@ -134,3 +134,23 @@ fn a_poisoned_backoff_lock_is_recovered_not_skipped() {
     *down_lock() = None; // the guard is recovered: a later failure or retry still works
     assert!(down_lock().is_none());
 }
+
+#[test]
+fn health_reports_a_broken_worker_json_at_once() {
+    assert!(config_problem(b"{\"url\": \"http://192.168.1.2:8790\", \"key\": \"k\"}").is_none());
+    assert!(
+        config_problem(b"{\"key\": \"k\"}")
+            .unwrap()
+            .contains("no url")
+    );
+    assert!(
+        config_problem(b"{\"url\": \"http://192.168.1.2:8790\"}")
+            .unwrap()
+            .contains("no key")
+    );
+    assert!(
+        config_problem(b"not json")
+            .unwrap()
+            .contains("not valid JSON")
+    );
+}
