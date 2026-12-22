@@ -10,8 +10,8 @@ ignore = [
     { id = "RUSTSEC-2026-0369", reason = "zip extract() only; candle-core 0.11 (pins zip ^8) reads .pth via ZipArchive::new + by_name and never extracts; drop once candle allows zip >= 9" },
     { id = "RUSTSEC-2026-0429", reason = "zip extract() only (symlink buffer sizing); candle-core 0.11 (pins zip ^8) reads .pth via ZipArchive::new + by_name and never extracts; drop once candle allows zip >= 9" },
     { id = "RUSTSEC-2026-0546", reason = "zip extract() only (symlink target check); candle-core 0.11 (pins zip ^8) reads .pth via ZipArchive::new + by_name and never extracts; drop once candle allows zip >= 9" },
-    { id = "RUSTSEC-2026-0547", reason = "zip legacy-zip decoders (Shrink, Reduce, Implode) only; candle-core uses zip with default-features = false and does not enable legacy-zip; drop once candle allows zip >= 9" },
+    { id = "RUSTSEC-2026-0547", reason = "zip legacy-zip decoders (Shrink, Reduce, Implode) only; no crate in the graph enables legacy-zip (check: cargo tree -e features -i zip); drop once candle allows zip >= 9" },
     { id = "RUSTSEC-2026-0548", reason = "zip ZipStreamReader only; candle-core 0.11 (pins zip ^8) reads .pth via ZipArchive::new + by_name, never the stream reader; drop once candle allows zip >= 9" },
     { id = "RUSTSEC-2026-0545", reason = "zip AES entries only; candle-core uses zip with default-features = false (no aes-crypto) and reads unencrypted .pth weights from Hugging Face downloads; drop once candle allows zip >= 9" },
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no known vulnerability, no fix published; migration to jiff tracked in https://github.com/ozenhq/ozen/issues/225" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no known vulnerability, no fix published; ozen moves to jiff in https://github.com/ozenhq/ozen/issues/225, but parquet and rmcp also use chrono, so drop this only when no crate pulls it (cargo tree -i chrono)" },
 ]
