@@ -16,7 +16,7 @@ bad() {
 # q prints each argument in single quotes, so the printed command can be pasted and run.
 q() { for a in "$@"; do printf " '%s'" "$(printf '%s' "$a" | sed "s/'/'\\\\''/g")"; done; }
 report() {
-  code=$1; step=$2; cmd=$3
+  code=$1; step=$2; cmd=${3# }
   echo "test-gate[$RUN]: step $step failed with exit code $code: $cmd. See the error above, or run: $cmd" >&2
   exit "$code"
 }
@@ -34,7 +34,7 @@ case "${1:-}" in
   run)
     [ $# -ge 3 ] || bad "run needs a step name and a command"
     step=$2; shift 2
-    "$@" || report $? "$step" "$(q "$@" | cut -c2-)"
+    "$@" || report $? "$step" "$(q "$@")"
     ;;
   '')
     need_tool
@@ -47,8 +47,11 @@ case "${1:-}" in
     shift
     for a in "$@"; do
       case $a in
-        -E*|-F*|--filter-expr*|--filterset*|--features*)
-          bad "'$a' is not allowed in sync mode: the script sets the filter and the feature. Pass only other nextest args, such as --release" ;;
+        -E*|-F*|--filter-expr*|--filterset*|--features*|--all-features|--no-default-features)
+          bad "'$a' is not allowed in sync mode: the script sets the filter and the feature. Pass only other nextest options, such as --release" ;;
+        -*) ;;
+        *)
+          bad "'$a' is a positional test filter, not allowed in sync mode: the script sets the filter. Pass only nextest options, such as --release" ;;
       esac
     done
     args=$(q "$@")
