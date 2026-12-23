@@ -3,12 +3,12 @@
 //! voiceprints, src/ecapa.rs), splits people talking at once (src/overlap.rs), and appends to OUT and lines.jsonl
 //! (with voiceprints, for tagging in the menu bar panel). Ported from transcribe.py.
 use crate::ecapa::Ecapa;
+use crate::hearing::Hearing;
 use crate::ignore::{IGNORE, MARGIN as IGNORE_MARGIN};
 use crate::overlap::{self, SILENCE_RMS, SR, dot, frame_rms, percentile, rms};
 use crate::separate::Separator;
 use crate::text;
 use crate::transcribe_io::{free_bytes, load_audio, open_lines};
-use crate::whisper::Whisper;
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -91,7 +91,7 @@ fn hint_words() -> Vec<String> {
 }
 
 struct Transcriber {
-    whisper: Whisper,
+    hearing: Hearing,
     ecapa: Ecapa,
     separator: Arc<OnceLock<Separator>>, // loaded in the background; clips stay whole until then
     speakers: Vec<Speaker>,              // named ones come from the registry
@@ -312,9 +312,9 @@ impl Transcriber {
             .get(tag)
             .map_or(LANG, String::as_str)
             .to_string();
-        let (heard, lang, _) = self
-            .whisper
-            .decode(clip, &prompt, &lang, None)
+        let (heard, lang) = self
+            .hearing
+            .decode(clip, &prompt, &lang)
             .map_err(|e| e.to_string())?;
         let t = text::kept(&heard, &words);
         self.last_lang.insert(tag.into(), lang);
@@ -617,7 +617,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
         Err(e) => println!("voice separation unavailable: {e}"), // offline on first run: transcribe without it
     });
     let mut t = Transcriber {
-        whisper: Whisper::load()?,
+        hearing: Hearing::load()?,
         ecapa: Ecapa::load()?,
         separator,
         speakers: vec![],
@@ -659,6 +659,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
             {
                 continue;
             }
+            t.hearing.follow();
             let began = now();
             let (mut sec, mut wrote, mut error) = (0.0, 0, None);
             match t.chunk(&f, ms, tag, chunks, out) {

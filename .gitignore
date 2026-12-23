@@ -22,6 +22,8 @@ mic-fallback
 .record-only
 .processing
 .low-priority
+.model
+.model-error
 *.png
 lines.jsonl
 junk.json

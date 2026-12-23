@@ -98,6 +98,12 @@ Everything runs on your Mac: no bot joins the meeting and no audio leaves the ma
   live, or stops once done if nothing is recording. Pause is hidden while off: without a transcriber loaded it would
   be the same as Stop. **Low priority** in the same window runs the transcriber at macOS background priority
   (`ozen priority low`), so it gives way to your other apps' CPU, disk and GPU work; the transcript can lag behind.
+- **Choose the speech model.** **Model** in Advanced settings (or `ozen model whisper|fast|mine`) switches the live
+  transcriber in a few seconds, mid-recording too, and only the chosen model stays in memory. *Whisper* writes
+  punctuation. *Fast* ([EmbeddingGemma 2 ASR](https://huggingface.co/MaorB/embeddinggemma-2-asr-hebrew-english-streaming),
+  run on the GPU in Rust by `src/fast.rs`) hears Hebrew and English in one pass, but writes no punctuation or capital
+  letters. *My voice* is Fast with a text part tuned on your own recordings: put that file, or a link to it, at
+  `models/fast/mine.safetensors`. If a model doesn't load, the panel says why and the current one keeps working.
 - **Timeline view.** Switch the panel to **Timeline** for the latest meeting (10 minutes of silence ends one, as in
   **Meetings**): when it ran and how long, then one lane per speaker with their talk time, share of the talk and a
   bar comparing it to whoever talked most. Unnamed voices that spoke under a minute, and lines nobody is sure of,
