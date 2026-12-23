@@ -24,6 +24,7 @@ mod model_section;
 mod places;
 mod prefs;
 mod sync_section;
+mod tag_menu;
 mod timebar;
 mod timeline;
 mod transcribe_switch;
@@ -216,6 +217,11 @@ define_class!(
                 let _ = name;
                 self.tag(vec![id], field.stringValue().to_string().trim(), None);
             }
+        }
+
+        #[unsafe(method(playLine:))]
+        fn play_line(&self, sender: &NSMenuItem) {
+            if let Some(id) = represented(sender).and_then(|v| v.as_str().map(String::from)) { tag_menu::play(id) }
         }
 
         #[unsafe(method(pick:))]
@@ -1235,51 +1241,9 @@ impl App {
         serde_json::json!({"tags": *self.ivars().pending.borrow(), "fixes": *self.ivars().pending_fixes.borrow()}).to_string()
     }
 
-    /// Who said line `id`: `ozen tag-menu` (src/panel.rs) decides the entries.
+    /// Who said line `id`: src/bin/bar/tag_menu.rs.
     fn tag_menu(&self, id: &str) -> Retained<NSMenu> {
-        let mtm = self.mtm();
-        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Who said this?"));
-        for e in cli::json(&["tag-menu", id])
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            let title = e["title"].as_str().unwrap_or("");
-            let (action, object) = match e["action"].as_str() {
-                Some("separator") => {
-                    menu.addItem(&NSMenuItem::separatorItem(mtm));
-                    continue;
-                }
-                Some("new") => (sel!(newPerson:), serde_json::json!(id)),
-                Some("ignore") => (
-                    sel!(ignoreAll:),
-                    if e["arg"].is_array() {
-                        e["arg"].clone()
-                    } else {
-                        serde_json::json!([id])
-                    },
-                ),
-                _ => (
-                    sel!(pick:),
-                    serde_json::json!([id, e["arg"].as_str().unwrap_or("")]),
-                ),
-            };
-            // SAFETY: the target is the app delegate, alive for the process.
-            let mi = unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(
-                    NSMenuItem::alloc(mtm),
-                    &NSString::from_str(title),
-                    Some(action),
-                    ns_string!(""),
-                )
-            };
-            unsafe {
-                mi.setTarget(Some(self));
-                mi.setRepresentedObject(Some(&NSString::from_str(&object.to_string())));
-            }
-            menu.addItem(&mi);
-        }
-        menu
+        tag_menu::build(self, id)
     }
 
     /// Tag lines (what the panel shows at once, retrained in the background). Values go through the environment,

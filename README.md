@@ -38,6 +38,10 @@ Everything runs on your Mac: no bot joins the meeting and no audio leaves the ma
   Each tag runs `ozen tag`, which retrains (`src/train.rs`): every person's voiceprint becomes the average of all lines tagged as them
   (stored in the registry, so tags accumulate across meetings), untagged lines are relabeled with the new
   prints, and the live transcriber reloads them.
+- **Lets you hear a line before tagging it.** Not sure who said a line? **▶ Play** at the top of its menu plays it, and
+  the menu comes back so you can pick a name while it plays. The transcriber keeps the audio of every line it isn't sure
+  about (an unnamed or unknown speaker, or one it doubts) as a small clip in `clips/` (`src/clips.rs`, ~14 MB per hour
+  of speech, local only, last 7 days); other lines play while their chunk is still in `recent/`.
 - **Shares voices across your Macs** (without [sync](#sync); with it, each Mac rebuilds the same voiceprints
   from the synced tags and nothing goes to the registry). The registry is a git repo that every Mac clones into `~/ozen/voices`.
   `ozen start` pulls it, the running transcriber pulls again every few minutes (`PULL_EVERY` in `src/transcribe.rs`),
@@ -228,6 +232,7 @@ LAN-only Mac's code makes the new one LAN-only too.
 | `target/release/ozen app` | Build and install `~/Applications/Ozen.app` |
 | `target/release/ozen bar` | Build if needed and open Ozen.app |
 | `target/release/ozen look [N]` | Screenshot to `screen-small.png` and print the last N transcript lines (tagged speakers, fixed text). Use it to answer "what's on screen / what was just said" |
+| `target/release/ozen play <line-id>` / `play stop` | Play a line's audio in the background (stopping the one playing), to hear who said it before tagging |
 | `target/release/ozen tag <line-id> "Dana Levi"` | Tag a line (what the panel does); empty name clears. Retrains and pushes the registry |
 | `target/release/ozen timebar` | JSON of every chunk (start, stream, done / waiting / error / old, delay stats) that **Timebar…** draws |
 | `target/release/ozen voices` | JSON list of people, this run's unnamed speakers and ignored voices (what **Voices…** shows) |
