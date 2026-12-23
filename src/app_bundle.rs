@@ -53,12 +53,13 @@ fn signing_identity() -> Option<String> {
         );
         return None;
     }
-    // no auto-lock, unlocked, and on the search list: codesign only finds identities there
-    let _ = cmd("security")
-        .args(["set-keychain-settings", &keychain])
-        .status();
+    // Unlocked, no auto-lock, and on the search list: codesign only finds identities there. Unlock first: macOS asks
+    // the user for the password before it changes a locked keychain's settings, as after every restart.
     let _ = cmd("security")
         .args(["unlock-keychain", "-p", SIGNING_PASS, &keychain])
+        .status();
+    let _ = cmd("security")
+        .args(["set-keychain-settings", &keychain])
         .status();
     let listed = cmd("security")
         .args(["list-keychains", "-d", "user"])
