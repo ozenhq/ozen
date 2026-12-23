@@ -52,7 +52,7 @@ jobs:
       - uses: taiki-e/install-action@nextest
       # Every test that can run here, then the sync tests with serde_json's preserve_order (OFE-70: sync's
       # tie-breaks and hashes must not depend on serde_json's map type). Golden frames pin the default build's
-      # wire JSON, so they stay out of the second run. .rein-gate (PR #238) will call the same script.
+      # wire JSON, so they stay out of the second run.
       # The #[ignore]d tests need a real network, Local Network access or a real ozen folder; their docs say how to run them by hand.
       - run: scripts/test-gate.sh
   linecheck:

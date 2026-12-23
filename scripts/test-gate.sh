@@ -1,7 +1,7 @@
 #!/bin/sh
 # The test steps of .github/workflows/ci.yml. CI runs this with no argument: every test, then the sync tests
 # with serde_json's preserve_order. `sync [nextest args]` runs the suites .githooks/pre-push runs, and the
-# extra args (such as --release) go to both runs. .rein-gate (PR #238) will call this.
+# extra args (such as --release) go to both runs.
 # A failing step prints a run code, the cause from cargo's exit code, and the exact command, then exits
 # with cargo's own exit code.
 set -eu
