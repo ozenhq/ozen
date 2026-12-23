@@ -47,8 +47,8 @@ jobs:
           xcode-version: latest-stable
       - uses: Swatinem/rust-cache@v2
       - run: rustup component add rustfmt clippy
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: scripts/test-gate.sh run fmt cargo fmt --check
+      - run: scripts/test-gate.sh run clippy cargo clippy --all-targets -- -D warnings
       - uses: taiki-e/install-action@nextest
       # Every test that can run here, then the sync tests with serde_json's preserve_order (OFE-70: sync's
       # tie-breaks and hashes must not depend on serde_json's map type). Golden frames pin the default build's
@@ -67,4 +67,4 @@ jobs:
           path: ~/.cargo/bin/linecheck
           key: ${{ runner.os }}-linecheck-1.2.1
       - run: command -v linecheck || cargo install linecheck --version 1.2.1 --locked
-      - run: linecheck .
+      - run: scripts/test-gate.sh run linecheck linecheck .
