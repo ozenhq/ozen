@@ -7,6 +7,8 @@ mod dmg;
 mod ecapa;
 mod eval;
 mod eval_overlap;
+#[expect(dead_code, reason = "the next PR lets the transcriber use it")]
+mod fast;
 mod fixes;
 mod icon;
 mod ignore;
@@ -28,6 +30,7 @@ mod train;
 mod transcribe;
 mod transcribe_io;
 mod voices;
+mod weights;
 mod whisper;
 
 use app_bundle::{build_app, drop_script_envs, prepare, prepare_rec};
