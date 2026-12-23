@@ -52,13 +52,10 @@ jobs:
       - uses: taiki-e/install-action@nextest
       # every sync test that can run here; the #[ignore]d ones need a real network, Local Network access or a
       # real ozen folder, and their docs say how to run them by hand. .githooks/pre-push runs this set too.
-      - run: cargo nextest run
-      # OFE-70: sync's tie-breaks and hashes must not depend on serde_json's map type, which any dependency
-      # could flip through Cargo feature unification; the CRDT, merge and sync tests run again with it flipped.
-      # Golden frames pin the default build's wire JSON, so they stay out of this run.
-      - run: >-
-          cargo nextest run --features serde_json/preserve_order
-          -E '(test(/^(crdt|merge|sync)::/) - test(/golden/)) | test(/^merging_two_macs/)'
+      # Runs every test here, then the sync tests with serde_json's preserve_order (OFE-70: sync's tie-breaks
+      # and hashes must not depend on serde_json's map type). Golden frames pin the default build's wire JSON,
+      # so they stay out of the second run. The same script is .rein-gate's gate.
+      - run: scripts/test-gate.sh
   linecheck:
     # Per-file line limits from linecheck.yml; Linux, billed 1x, needs no macOS toolchain.
     needs: changed
