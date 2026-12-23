@@ -7,9 +7,9 @@ mod dmg;
 mod ecapa;
 mod eval;
 mod eval_overlap;
-#[expect(dead_code, reason = "the next PR lets the transcriber use it")]
 mod fast;
 mod fixes;
+mod hearing;
 mod icon;
 mod ignore;
 mod low_disk_alert;
@@ -43,7 +43,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 const USAGE: &str = "\
-ozen control: start | pause | resume | stop | record | process | priority | status | health | look | fix | eval | compare | tag | ignore | tag-menu | mic | transcript | unsure | controls | voices | name | rename | forget | retrain | merge | sync | show | place | places | meetings | gather | live | open | app | bar | mcp
+ozen control: start | pause | resume | stop | record | process | priority | model | models | status | health | look | fix | eval | compare | tag | ignore | tag-menu | mic | transcript | unsure | controls | voices | name | rename | forget | retrain | merge | sync | show | place | places | meetings | gather | live | open | app | bar | mcp
   start/resume  record + transcribe
   pause         stop recording; transcriber stays loaded so resume is instant
   stop          stop recording, finish transcribing what's queued, then exit
@@ -54,6 +54,10 @@ ozen control: start | pause | resume | stop | record | process | priority | stat
   priority [low|normal]
                 low runs the transcriber at macOS background priority (it yields CPU, disk and GPU to other
                 apps, so the transcript can lag), now and on every start; no argument prints the current one
+  model [whisper|fast|mine]
+                the speech-to-text model: whisper writes punctuation, fast is much faster, mine is fast trained on
+                your voice (models/fast/mine.safetensors); no argument prints the current one
+  models        JSON: the panel's Model menu
   status        prints recording | paused | stopping | processing | stopped
   look [N]      screenshot to screen-small.png and print the last N transcript lines (default 40)
   eval [--vocab 0,10,30,60] [--repeat 0,1,2,3] [--real] [--fresh]
@@ -346,6 +350,14 @@ fn main() {
                 spawn_detached(cmd(REC_BIN).arg("chunks"), log().into(), log().into());
             }
         }
+        "model" => match hearing::choose(Path::new(""), std::env::args().nth(2).as_deref()) {
+            Ok(m) => println!("{}", m.id()),
+            Err(e) => {
+                eprintln!("{e}");
+                exit(1);
+            }
+        },
+        "models" => println!("{}", hearing::menu(Path::new(""))),
         "priority" => {
             let low = match std::env::args().nth(2).as_deref() {
                 Some("low") => {
@@ -455,6 +467,9 @@ fn main() {
             }
             // Sync runs whether or not this Mac records.
             sync::health().iter().for_each(|l| println!("{l}"));
+            hearing::health(Path::new(""))
+                .iter()
+                .for_each(|l| println!("{l}"));
             if !running(REC) {
                 if recorder_blocked(&String::from_utf8_lossy(
                     &fs::read("start.log").unwrap_or_default(),

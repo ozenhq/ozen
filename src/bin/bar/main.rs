@@ -20,6 +20,7 @@ mod main_thread;
 mod map;
 mod meetings_tab;
 mod menu;
+mod model_section;
 mod places;
 mod prefs;
 mod sync_section;
@@ -390,6 +391,11 @@ define_class!(
             let state = self.ivars().state.borrow().clone();
             run_in_turn(transcribe_switched(!split(), &state, self.ivars().queued.get()));
             self.show_state(&state);
+        }
+
+        #[unsafe(method(modelPicked:))]
+        fn model_picked(&self, popup: &objc2_app_kit::NSPopUpButton) {
+            model_section::picked(popup);
         }
 
         #[unsafe(method(lowPriorityChanged:))]
@@ -1491,34 +1497,39 @@ impl App {
             let header = NSTextField::labelWithString(ns_string!("Transcription"), mtm);
             header.setFont(Some(&NSFont::boldSystemFontOfSize(12.0)));
             let bx = self.switch_row("Transcribe", !split(), sel!(splitChanged:));
-            let note = NSTextField::wrappingLabelWithString(
-                &NSString::from_str(concat!(
+            let note = small_note(
+                concat!(
                     "Off: recording goes on, but nothing is transcribed and the audio waits in the chunks folder ",
                     "(it takes disk space). Turning it back on transcribes what's waiting, then keeps up live. ",
                     "Takes effect right away, mid-recording too."
-                )),
+                ),
                 mtm,
             );
-            note.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-            note.setTextColor(Some(&NSColor::secondaryLabelColor()));
-            note.setPreferredMaxLayoutWidth(420.0);
+            let model = model_section::row(mtm, self, sel!(modelPicked:));
+            let model_note = small_note(model_section::NOTE, mtm);
             let low = self.switch_row(
                 "Low priority",
                 cli::dir().join(".low-priority").exists(),
                 sel!(lowPriorityChanged:),
             );
-            let low_note = NSTextField::wrappingLabelWithString(
-                &NSString::from_str(concat!(
+            let low_note = small_note(
+                concat!(
                     "The transcriber gives way to other apps: macOS runs it at background priority, so it slows down ",
                     "for your CPU, disk and GPU work and the transcript may lag behind. Takes effect right away."
-                )),
+                ),
                 mtm,
             );
-            low_note.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-            low_note.setTextColor(Some(&NSColor::secondaryLabelColor()));
-            low_note.setPreferredMaxLayoutWidth(420.0);
             let sync = sync_section::section(mtm);
-            let views: [&NSView; 6] = [&header, &bx, &note, &low, &low_note, &sync];
+            let views: [&NSView; 8] = [
+                &header,
+                &bx,
+                &note,
+                &model,
+                &model_note,
+                &low,
+                &low_note,
+                &sync,
+            ];
             let stack = NSStackView::stackViewWithViews(
                 &objc2_foundation::NSArray::from_slice(&views),
                 mtm,
@@ -1839,6 +1850,15 @@ impl App {
         }
         out.join("\n")
     }
+}
+
+/// The gray explanation under a setting.
+fn small_note(text: &str, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    let note = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
+    note.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+    note.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    note.setPreferredMaxLayoutWidth(420.0);
+    note
 }
 
 fn main() {
