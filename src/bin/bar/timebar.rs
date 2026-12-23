@@ -1,4 +1,4 @@
-//! The Timebar window: every recorded 15s chunk on a local-time axis, colored by whether the transcriber has done
+//! The Timebar window: every recorded chunk on a local-time axis, colored by whether the transcriber has done
 //! it, with how far behind it ran and how fast it's going. Scroll or drag to move through history, pinch or
 //! ⌘-scroll to zoom, Now to follow live again. `ozen timebar` (src/timebar.rs) supplies the data every 5s while the
 //! window is open: {now, chunks: [{t, tag, state, sec?, done?, took?, lines?, error?}]}, state done | waiting |

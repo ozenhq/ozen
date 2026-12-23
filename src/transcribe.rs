@@ -522,13 +522,22 @@ impl Transcriber {
     }
 }
 
+/// How long a chunk is, from its header. One whose recorder was killed has no length there: the longest.
+fn chunk_sec(f: &Path) -> f64 {
+    hound::WavReader::open(f)
+        .map(|w| f64::from(w.duration()) / f64::from(w.spec().sample_rate))
+        .ok()
+        .filter(|&s| s > 0.0)
+        .unwrap_or(15.0)
+}
+
 /// Separating people talking at once costs ~0.75x real time per such utterance: skip it while more than this many
-/// chunks wait (two 15s windows), so it never makes the transcript fall behind; those lines stay merged.
+/// chunks wait (four sentences of three sources), so it never makes the transcript fall behind; those lines stay merged.
 fn separate_backlog() -> usize {
     std::env::var("OZEN_SEPARATE_BACKLOG")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(6)
+        .unwrap_or(12)
 }
 
 /// A whole line this short, after a speaker's consecutive turns merge, is mostly a noise burst Whisper turned into
@@ -608,7 +617,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
     let keep_audio: usize = std::env::var("OZEN_KEEP_AUDIO")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(20);
+        .unwrap_or(60);
     let separator = Arc::new(OnceLock::new());
     let bg = Arc::clone(&separator);
     // A first run's download takes minutes, and the live transcript must not wait for it.
@@ -657,7 +666,8 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
                 .ok()
                 .and_then(|m| m.elapsed().ok());
             if tag == "mic"
-                && t.covered.values().copied().fold(f64::INFINITY, f64::min) < t_chunk + 14.0
+                && t.covered.values().copied().fold(f64::INFINITY, f64::min)
+                    < t_chunk + chunk_sec(&f) - 1.0
                 && age.is_some_and(|a| a < Duration::from_secs(40))
             {
                 continue;
@@ -737,6 +747,6 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
         t.active.retain(|x| x.1 > oldest - 120.0);
         clips::trim();
         t.load_registry();
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(250)); // a sentence is a chunk now: it shows right after it is said
     }
 }
