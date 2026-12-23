@@ -21,6 +21,10 @@ report() {
   exit "$code"
 }
 need_tool() {
+  command -v cargo >/dev/null 2>&1 || {
+    echo "test-gate[$RUN]: cargo is not installed. Install Rust with rustup, then run this again." >&2
+    exit 127
+  }
   out=$(cargo nextest --version 2>&1) || {
     echo "test-gate[$RUN]: \`cargo nextest --version\` failed: $out. Is cargo-nextest installed and working? Install it with: cargo install cargo-nextest --locked, then run this again." >&2
     exit 127
@@ -43,7 +47,7 @@ case "${1:-}" in
     shift
     for a in "$@"; do
       case $a in
-        -E|--features|--features=*)
+        -E*|-F*|--filter-expr*|--filterset*|--features*)
           bad "'$a' is not allowed in sync mode: the script sets the filter and the feature. Pass only other nextest args, such as --release" ;;
       esac
     done
