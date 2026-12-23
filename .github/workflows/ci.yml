@@ -47,6 +47,7 @@ jobs:
           xcode-version: latest-stable
       - uses: Swatinem/rust-cache@v2
       - run: rustup component add rustfmt clippy
+      - run: brew install ffmpeg # clips and chunks are read and written with it, in the tests too
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - uses: taiki-e/install-action@nextest
