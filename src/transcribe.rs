@@ -2,6 +2,7 @@
 //! Whisper (src/whisper.rs), drops mic echo of call/local (computer) audio, labels each line by speaker (ECAPA
 //! voiceprints, src/ecapa.rs), splits people talking at once (src/overlap.rs), and appends to OUT and lines.jsonl
 //! (with voiceprints, for tagging in the menu bar panel). Ported from transcribe.py.
+use crate::clips;
 use crate::ecapa::Ecapa;
 use crate::hearing::Hearing;
 use crate::ignore::{IGNORE, MARGIN as IGNORE_MARGIN};
@@ -513,6 +514,7 @@ impl Transcriber {
             if text != heard {
                 rec["heard"] = json!(heard); // what Whisper said; fixes learn from this, not the correction
             }
+            clips::keep_unsure(&rec, &audio, start, end);
             writeln!(lj, "{rec}")?;
             wrote += 1;
         }
@@ -635,6 +637,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
     };
     t.load_registry();
     trim_pace();
+    clips::trim();
     println!("transcribing {} -> {}", chunks.display(), out.display());
     let mut disk_full = false; // logged once per full-disk spell, not on every retry
     loop {
@@ -732,6 +735,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
             .map(|g| start_ms(g) as f64 / 1000.0)
             .fold(now(), f64::min);
         t.active.retain(|x| x.1 > oldest - 120.0);
+        clips::trim();
         t.load_registry();
         std::thread::sleep(Duration::from_secs(1));
     }

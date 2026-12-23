@@ -7,6 +7,7 @@ models/
 # per-meeting data: audio, transcript, screenshots, speaker state
 chunks/
 recent/
+clips/
 transcript.txt
 start.log
 start.log.1
