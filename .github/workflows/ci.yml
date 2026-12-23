@@ -20,11 +20,12 @@ jobs:
           fetch-depth: 50
       - id: c
         run: |
-          if [ "${{ github.event_name }}" != schedule ] || [ -n "$(git log -1 --since='25 hours ago' --format=%H)" ]; then
+          scripts/test-gate.sh run changed sh -c '
+          if [ "${{ github.event_name }}" != schedule ] || [ -n "$(git log -1 --since="25 hours ago" --format=%H)" ]; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
             echo run=false >> "$GITHUB_OUTPUT"
-          fi
+          fi'
   advisories:
     # Security advisories against any crate in the build (deny.toml); Linux, seconds. Not gated on `changed`:
     # advisories come out while main stands still.
@@ -46,7 +47,7 @@ jobs:
         with:
           xcode-version: latest-stable
       - uses: Swatinem/rust-cache@v2
-      - run: rustup component add rustfmt clippy
+      - run: scripts/test-gate.sh run rustup rustup component add rustfmt clippy
       - run: scripts/test-gate.sh run fmt cargo fmt --check
       - run: scripts/test-gate.sh run clippy cargo clippy --all-targets -- -D warnings
       - uses: taiki-e/install-action@nextest
@@ -66,5 +67,5 @@ jobs:
         with:
           path: ~/.cargo/bin/linecheck
           key: ${{ runner.os }}-linecheck-1.2.1
-      - run: command -v linecheck || cargo install linecheck --version 1.2.1 --locked
+      - run: scripts/test-gate.sh run install-linecheck sh -c 'command -v linecheck || cargo install linecheck --version 1.2.1 --locked'
       - run: scripts/test-gate.sh run linecheck linecheck .

@@ -1,12 +1,18 @@
 #!/bin/sh
 # The test steps of .github/workflows/ci.yml. CI runs this with no argument: every test, then the sync tests
 # with serde_json's preserve_order. `sync [nextest args]` runs the suites .githooks/pre-push runs, and the
-# extra args (such as --release) go to both runs. `run <step> <cmd...>` runs one command of a CI step.
+# extra args (such as --release) go to both runs. `run <step> <command...>` runs one command of a CI step.
 # A failing step prints a run code, the step, the exact command and the exit code, then exits with that code.
 set -eu
 RUN="${GITHUB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}-${GITHUB_RUN_ATTEMPT:-1}"
+USAGE="Usage: scripts/test-gate.sh [sync [nextest args] | run <step> <command...>]"
 PRESERVE='(test(/^(crdt|merge|sync)::/) - test(/golden/)) | test(/^merging_two_macs/)'
 SYNC='test(/^(crdt|merge|sync)::/) | test(/^merging_two_macs/)'
+# bad prints one argument error with the usage line, and exits 2. No shell error text reaches the person.
+bad() {
+  echo "test-gate[$RUN]: $1. $USAGE" >&2
+  exit 2
+}
 # q prints each argument in single quotes, so the printed command can be pasted and run.
 q() { for a in "$@"; do printf " '%s'" "$(printf '%s' "$a" | sed "s/'/'\\\\''/g")"; done; }
 report() {
@@ -22,8 +28,8 @@ need_tool() {
 }
 case "${1:-}" in
   run)
-    shift
-    step=$1; shift
+    [ $# -ge 3 ] || bad "run needs a step name and a command"
+    step=$2; shift 2
     "$@" || report $? "$step" "$(q "$@" | cut -c2-)"
     ;;
   '')
@@ -38,8 +44,7 @@ case "${1:-}" in
     for a in "$@"; do
       case $a in
         -E|--features|--features=*)
-          echo "test-gate[$RUN]: '$a' is not allowed in sync mode: the script sets the filter and the feature. Pass only other nextest args, such as --release." >&2
-          exit 2 ;;
+          bad "'$a' is not allowed in sync mode: the script sets the filter and the feature. Pass only other nextest args, such as --release" ;;
       esac
     done
     args=$(q "$@")
@@ -48,8 +53,7 @@ case "${1:-}" in
       || report $? "2 of 2" "CARGO_TARGET_DIR=target/preserve-order cargo nextest run$args --features serde_json/preserve_order -E '$PRESERVE'"
     ;;
   *)
-    echo "test-gate[$RUN]: unknown argument '$1'. Usage: scripts/test-gate.sh [sync [nextest args] | run <step> <cmd...>]" >&2
-    exit 2
+    bad "unknown argument '${1:-}'"
     ;;
 esac
 echo "test-gate: pass"
