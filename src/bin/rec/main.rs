@@ -1,4 +1,5 @@
-//! Captures three audio sources via ScreenCaptureKit, as 15s WAV chunks <epoch_ms>-<tag>.wav:
+//! Captures three audio sources via ScreenCaptureKit, as WAV chunks <epoch_ms>-<tag>.wav that end at a pause (cut.rs),
+//! 15s at most:
 //!   call  = meeting apps only (the other participants), transcribed
 //!   mic   = your microphone, transcribed unless it is just echo of call/local audio
 //!   local = every other app (e.g. a video, `say`), used only for echo detection. Speak Selection's
@@ -16,7 +17,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const CHUNK: Duration = Duration::from_secs(15);
+mod cut;
+
+const CHUNK: Duration = Duration::from_secs(16); // if the sources that decide the cut went quiet for good
 const MEETING_APPS: [&str; 7] = [
     "us.zoom.xos",
     "com.google.Chrome",
@@ -40,6 +43,7 @@ struct Chunk {
     wav: Wav,
     path: PathBuf,
     start: Instant,
+    number: u64, // cut::Cuts::chunk when it started
 }
 
 struct State {
@@ -54,10 +58,12 @@ struct Recorder {
     out: PathBuf,
     tmp: PathBuf,
     state: Mutex<State>,
+    cuts: Arc<Mutex<cut::Cuts>>, // shared: every source ends its chunks together
+    clock: Instant,
 }
 
 impl Recorder {
-    fn new(audio_tag: &'static str, out: &Path) -> Arc<Self> {
+    fn new(audio_tag: &'static str, out: &Path, cuts: &Arc<Mutex<cut::Cuts>>) -> Arc<Self> {
         let now = Instant::now();
         Arc::new(Recorder {
             audio_tag,
@@ -69,6 +75,8 @@ impl Recorder {
                 last_mic_sound: now,
                 stopped: false,
             }),
+            cuts: cuts.clone(),
+            clock: now,
         })
     }
 
@@ -92,6 +100,15 @@ impl Recorder {
         if !(float && bits == 32 || !float && bits == 16) {
             return; // ScreenCaptureKit delivers 32-bit float; anything else isn't worth guessing at
         }
+        let number = {
+            let mut cuts = self.cuts.lock().unwrap();
+            if tag != "local" {
+                let loudest = buffers.iter().map(|b| cut::level(b, float));
+                let now = self.clock.elapsed().as_secs_f64();
+                cuts.hear(tag == "mic", loudest.fold(0.0, f32::max), now);
+            }
+            cuts.chunk
+        };
         let mut st = self.state.lock().unwrap();
         if tag == "mic" && buffers.iter().any(|b| b.iter().any(|&x| x != 0)) {
             st.last_mic_sound = Instant::now();
@@ -99,7 +116,7 @@ impl Recorder {
         if st
             .files
             .get(tag)
-            .is_some_and(|c| c.start.elapsed() >= CHUNK)
+            .is_some_and(|c| c.number != number || c.start.elapsed() >= CHUNK)
         {
             self.finish(&mut st, tag);
         }
@@ -128,6 +145,7 @@ impl Recorder {
                     wav,
                     path,
                     start: Instant::now(),
+                    number,
                 },
             );
         }
@@ -380,9 +398,10 @@ fn main() {
         signal_hook::flag::register(sig, stop.clone()).expect("signal handler");
     }
     flag(FALLBACK_FLAG, None);
+    let cuts = Arc::new(Mutex::new(cut::Cuts::new()));
     let mut cap = Capture {
-        call: Recorder::new("call", &out),
-        local: Recorder::new("local", &out),
+        call: Recorder::new("call", &out, &cuts),
+        local: Recorder::new("local", &out, &cuts),
         streams: vec![],
         mic_device: None,
     };
