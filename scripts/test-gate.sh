@@ -4,7 +4,7 @@
 # extra args (such as --release) go to both runs.
 # A failing step prints a run code, the step, the exact command and the exit code, then exits with that code.
 set -eu
-RUN="${GITHUB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+RUN="${GITHUB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}-${GITHUB_RUN_ATTEMPT:-1}"
 PRESERVE='(test(/^(crdt|merge|sync)::/) - test(/golden/)) | test(/^merging_two_macs/)'
 SYNC='test(/^(crdt|merge|sync)::/) | test(/^merging_two_macs/)'
 fail() {
@@ -28,9 +28,10 @@ case "${1:-}" in
   sync)
     need_tool
     shift
-    cargo nextest run "$@" -E "$SYNC" || fail $? 1 "cargo nextest run $* -E '$SYNC'"
+    args=$(for a in "$@"; do printf ' "%s"' "$a"; done)
+    cargo nextest run "$@" -E "$SYNC" || fail $? 1 "cargo nextest run$args -E '$SYNC'"
     CARGO_TARGET_DIR=target/preserve-order cargo nextest run "$@" --features serde_json/preserve_order -E "$PRESERVE" \
-      || fail $? 2 "CARGO_TARGET_DIR=target/preserve-order cargo nextest run $* --features serde_json/preserve_order -E '$PRESERVE'"
+      || fail $? 2 "CARGO_TARGET_DIR=target/preserve-order cargo nextest run$args --features serde_json/preserve_order -E '$PRESERVE'"
     ;;
   *)
     echo "test-gate[$RUN]: unknown argument '$1'. Usage: scripts/test-gate.sh [sync [nextest args]]" >&2
