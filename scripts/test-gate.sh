@@ -1,11 +1,11 @@
 #!/bin/sh
 # The test steps of .github/workflows/ci.yml. CI runs this with no argument: every test, then the sync tests
-# with serde_json's preserve_order. `sync [nextest args]` runs the suites .githooks/pre-push runs, and the
-# extra args (such as --release) go to both runs. `run <step> <command...>` runs one command of a CI step.
+# with serde_json's preserve_order. `sync --release` runs the suites .githooks/pre-push runs; --release is the
+# only argument sync mode accepts. `run <step> <command...>` runs one command of a CI step.
 # A failing step prints a run code, the step, the exact command and the exit code, then exits with that code.
 set -eu
 RUN="${GITHUB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}-${GITHUB_RUN_ATTEMPT:-1}"
-USAGE="Usage: scripts/test-gate.sh [sync [nextest args] | run <step> <command...>]"
+USAGE="Usage: scripts/test-gate.sh [sync [--release] | run <step> <command...>]"
 PRESERVE='(test(/^(crdt|merge|sync)::/) - test(/golden/)) | test(/^merging_two_macs/)'
 SYNC='test(/^(crdt|merge|sync)::/) | test(/^merging_two_macs/)'
 # bad prints one argument error with the usage line, and exits 2. No shell error text reaches the person.
@@ -47,11 +47,8 @@ case "${1:-}" in
     shift
     for a in "$@"; do
       case $a in
-        -E*|-F*|--filter-expr*|--filterset*|--features*|--all-features|--no-default-features)
-          bad "'$a' is not allowed in sync mode: the script sets the filter and the feature. Pass only other nextest options, such as --release" ;;
-        -*) ;;
-        *)
-          bad "'$a' is a positional test filter, not allowed in sync mode: the script sets the filter. Pass only nextest options, such as --release" ;;
+        --release) ;;
+        *) bad "argument '$a' is not allowed in sync mode. Allowed: --release" ;;
       esac
     done
     args=$(q "$@")
