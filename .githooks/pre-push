@@ -16,7 +16,10 @@ while read -r _ local_sha _ remote_sha; do
     # can't tell what changed (no origin/main, or a remote commit not fetched here): run them anyway
     if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
         touched=1
-    elif git diff --name-only "$base" "$local_sha" -- src/sync src/crdt.rs src/merge.rs | grep -q .; then
+    elif ! files=$(git diff --name-only "$base" "$local_sha" -- src/sync src/crdt.rs src/merge.rs); then
+        echo "pre-push: could not list the changed files (git diff failed); push again, or run: git diff --name-only $base $local_sha -- src/sync src/crdt.rs src/merge.rs" >&2
+        exit 1
+    elif printf '%s\n' "$files" | grep -q .; then
         touched=1
     fi
 done

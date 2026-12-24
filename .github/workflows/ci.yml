@@ -20,8 +20,8 @@ jobs:
           fetch-depth: 50
       - id: c
         run: |
-          scripts/test-gate.sh run changed --why-on 1 "could not read the git history" sh -c '
-          h=$(git log -1 --since="25 hours ago" --format=%H) || exit 1
+          scripts/test-gate.sh run changed --why-on 3 "could not read the git history" sh -c '
+          h=$(git log -1 --since="25 hours ago" --format=%H) || exit 3
           if [ "${{ github.event_name }}" != schedule ] || [ -n "$h" ]; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
