@@ -7,11 +7,11 @@
 use candle_core::{D, DType, Device, Result, Tensor};
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Command;
 
 const DIR: &str = "models/ecapa"; // shared with speechbrain's savedir
 const WEIGHTS: &str = "embedding_model.ckpt";
-const URL: &str = "https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb/resolve/0f99f2d0ebe89ac095bcc5903c4dd8f72b367286/embedding_model.ckpt";
+const REPO: &str = "speechbrain/spkrec-ecapa-voxceleb";
+const REV: &str = "0f99f2d0ebe89ac095bcc5903c4dd8f72b367286";
 const SR: f32 = 16000.0;
 const N_FFT: usize = 400; // 25 ms
 const HOP: usize = 160; // 10 ms
@@ -60,20 +60,7 @@ fn filterbank() -> Vec<f32> {
 
 impl Ecapa {
     pub fn load() -> std::result::Result<Self, String> {
-        let path = Path::new(DIR).join(WEIGHTS);
-        if !path.exists() {
-            std::fs::create_dir_all(DIR).map_err(|e| e.to_string())?;
-            let ok = Command::new("curl")
-                .args(["-sfL", "--retry", "3", "-o"])
-                .arg(&path)
-                .arg(URL)
-                .status()
-                .is_ok_and(|s| s.success());
-            if !ok {
-                let _ = std::fs::remove_file(&path);
-                return Err(format!("download {URL} failed"));
-            }
-        }
+        let path = crate::weights::local_or_hub(Path::new(DIR).join(WEIGHTS), REPO, REV, WEIGHTS)?;
         let w: HashMap<String, Tensor> = candle_core::pickle::read_all(&path)
             .map_err(|e| format!("{}: {e}", path.display()))?
             .into_iter()
