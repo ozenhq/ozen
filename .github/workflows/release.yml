@@ -12,21 +12,22 @@ jobs:
         with:
           fetch-depth: 0 # origin/main, to check the tag is on it
       - name: Tag must be on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+        run: scripts/test-gate.sh run tag-on-main git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-deny
       - name: No open security advisory
-        run: cargo deny check advisories
-      - run: cargo build --release
+        run: scripts/test-gate.sh run advisories cargo deny check advisories
+      - run: scripts/test-gate.sh run build cargo build --release
       - name: Package
         # ozen/ holds the tagged sources plus target/release/{ozen,rec}: unpacked in ~ it is the ~/ozen checkout.
         # The DMG holds Ozen.app with that checkout inside (the app copies it to ~/ozen on launch, src/bin/bar/install.rs), next to an
         # Applications link to drag it onto, on a drawn background, with a drive as the volume icon (`ozen dmg`).
         # Signed ad hoc: not notarized, so the first open needs Open Anyway.
         run: |
+          scripts/test-gate.sh run package sh -e -c '
           v="$GITHUB_REF_NAME"
           mkdir -p pkg/ozen/target/release dmg
           git archive HEAD | tar -x -C pkg/ozen
@@ -38,6 +39,7 @@ jobs:
           cp -R pkg/ozen dmg/Ozen.app/Contents/Resources/
           codesign --force --deep -s - dmg/Ozen.app
           target/release/ozen dmg dmg/Ozen.app "ozen-$v-macos-arm64.dmg"
+          '
       - name: Upload to R2
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -49,6 +51,7 @@ jobs:
           BUCKET: ${{ vars.R2_BUCKET }}
           PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
         run: |
+          scripts/test-gate.sh run upload sh -e -c '
           for ext in dmg tar.gz; do
             name="ozen-$GITHUB_REF_NAME-macos-arm64.$ext"
             aws s3 cp "$name" "s3://$BUCKET/$name" --endpoint-url "$ENDPOINT"
@@ -56,3 +59,4 @@ jobs:
               --cache-control "no-cache"
             echo "Download: $PUBLIC_URL/$name (latest: $PUBLIC_URL/ozen-latest-macos-arm64.$ext)" >> "$GITHUB_STEP_SUMMARY"
           done
+          '

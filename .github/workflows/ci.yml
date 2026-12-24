@@ -32,9 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check advisories
+      - uses: taiki-e/install-action@cargo-deny
+      - run: scripts/test-gate.sh run advisories cargo deny check advisories
   check:
     needs: changed
     if: needs.changed.outputs.run == 'true'
