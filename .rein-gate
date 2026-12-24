@@ -1,3 +1,2 @@
-# Mirrors the test steps of .github/workflows/ci.yml: cargo test runs every test in one process and fails
-# the cwd-changing tests, so CI's nextest runner (one process per test) is the gate here.
-cargo nextest run --no-fail-fast && cargo nextest run --no-fail-fast --features serde_json/preserve_order -E '(test(/^(crdt|merge|sync)::/) - test(/golden/)) | test(/^merging_two_macs/)'
+# The shared test gate CI and .githooks/pre-push run; cargo test fails the cwd-changing tests, so nextest runs them.
+sh scripts/test-gate.sh
