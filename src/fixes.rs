@@ -4,6 +4,7 @@
 //! learned.json, which the transcriber reads live: words the fixes added go into Whisper's prompt so it
 //! spells them right, and a correction made `LEARN.repeat` times is applied to new lines automatically.
 //! Each fix also keeps its chunk audio (fixes/) with the right text, for fine-tuning a model later.
+use crate::clips::chunk_of;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use similar::{Algorithm, DiffTag, capture_diff_slices};
@@ -118,13 +119,6 @@ pub fn rules(pairs: &[(&str, &str)], cfg: Learn) -> Value {
     }
     let vocab: Vec<String> = added.into_iter().take(cfg.vocab).map(|(w, _)| w).collect();
     json!({"vocab": vocab, "replace": replace})
-}
-
-/// Chunk file of a line id "<ms>-<source>-<n>", and the ms it starts at.
-fn chunk_of(id: &str) -> Option<(String, f64)> {
-    let mut p = id.splitn(3, '-');
-    let (ms, src) = (p.next()?, p.next()?);
-    Some((format!("{ms}-{src}.wav"), ms.parse::<f64>().ok()? / 1000.0))
 }
 
 pub fn fix(id: &str, text: &str) -> Result<(), String> {

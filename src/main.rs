@@ -1,13 +1,16 @@
 //! ozen control. Owns the recorder and transcriber processes; the menu bar app only asks it.
 mod app_bundle;
 mod app_plist;
+mod clips;
 mod compare;
 mod crdt;
 mod dmg;
 mod ecapa;
 mod eval;
 mod eval_overlap;
+mod fast;
 mod fixes;
+mod hearing;
 mod icon;
 mod ignore;
 mod low_disk_alert;
@@ -22,12 +25,14 @@ mod places;
 mod procs;
 mod separate;
 mod sync;
+mod tag_menu;
 mod text;
 mod timebar;
 mod train;
 mod transcribe;
 mod transcribe_io;
 mod voices;
+mod weights;
 mod whisper;
 
 use app_bundle::{build_app, drop_script_envs, prepare, prepare_rec};
@@ -40,7 +45,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 const USAGE: &str = "\
-ozen control: start | pause | resume | stop | record | process | priority | status | health | look | fix | eval | compare | tag | ignore | tag-menu | mic | transcript | unsure | controls | voices | name | rename | forget | retrain | merge | sync | show | place | places | meetings | gather | live | open | app | bar | mcp
+ozen control: start | pause | resume | stop | record | process | priority | model | models | status | health | look | fix | eval | compare | tag | ignore | play | tag-menu | mic | transcript | unsure | controls | voices | name | rename | forget | retrain | merge | sync | show | place | places | meetings | gather | live | open | app | bar | mcp
   start/resume  record + transcribe
   pause         stop recording; transcriber stays loaded so resume is instant
   stop          stop recording, finish transcribing what's queued, then exit
@@ -51,6 +56,10 @@ ozen control: start | pause | resume | stop | record | process | priority | stat
   priority [low|normal]
                 low runs the transcriber at macOS background priority (it yields CPU, disk and GPU to other
                 apps, so the transcript can lag), now and on every start; no argument prints the current one
+  model [whisper|fast|mine]
+                the speech-to-text model: whisper writes punctuation, fast is much faster, mine is fast trained on
+                your voice (models/fast/mine.safetensors); no argument prints the current one
+  models        JSON: the panel's Model menu
   status        prints recording | paused | stopping | processing | stopped
   look [N]      screenshot to screen-small.png and print the last N transcript lines (default 40)
   eval [--vocab 0,10,30,60] [--repeat 0,1,2,3] [--real] [--fresh]
@@ -63,7 +72,8 @@ ozen control: start | pause | resume | stop | record | process | priority | stat
   tag ID [NAME] set who said a transcript line (empty clears), then retrain
   ignore ID...  tag transcript lines as a new voice to ignore (a video playing nearby: Ignored, Ignored 2...),
                 then retrain; `tag ID 'Ignored 2'` adds a line to one you already ignore
-  tag-menu ID   JSON: the panel's menu for tagging that line (people, new person, ignore, clear)
+  play ID|stop  play a line's audio, to hear who said it before tagging (kept a week if ozen isn't sure)
+  tag-menu ID   JSON: the panel's menu for tagging that line (play, people, new person, ignore, clear)
   mic           JSON: the meeting app using the microphone now, {\"app\": \"Zoom\"} or {\"app\": null}
   transcript [PENDING]
                 JSON: the panel's transcript (last 400 lines), timeline bars, Review queue and footer;
@@ -343,6 +353,14 @@ fn main() {
                 spawn_detached(cmd(REC_BIN).arg("chunks"), log().into(), log().into());
             }
         }
+        "model" => match hearing::choose(Path::new(""), std::env::args().nth(2).as_deref()) {
+            Ok(m) => println!("{}", m.id()),
+            Err(e) => {
+                eprintln!("{e}");
+                exit(1);
+            }
+        },
+        "models" => println!("{}", hearing::menu(Path::new(""))),
         "priority" => {
             let low = match std::env::args().nth(2).as_deref() {
                 Some("low") => {
@@ -452,6 +470,9 @@ fn main() {
             }
             // Sync runs whether or not this Mac records.
             sync::health().iter().for_each(|l| println!("{l}"));
+            hearing::health(Path::new(""))
+                .iter()
+                .for_each(|l| println!("{l}"));
             if !running(REC) {
                 if recorder_blocked(&String::from_utf8_lossy(
                     &fs::read("start.log").unwrap_or_default(),
@@ -706,23 +727,8 @@ fn main() {
         "mic" => println!("{}", serde_json::json!({"app": mic::meeting_app()})),
         "voices" => println!("{}", serde_json::Value::from(voices::list())),
         "timebar" => println!("{}", timebar::json()),
-        "tag-menu" => match std::env::args().nth(2) {
-            Some(id) => println!("{}", panel::tag_menu_json(&id)),
-            None => {
-                println!("{USAGE}");
-                exit(2);
-            }
-        },
-        "unsure" => println!("{}", panel::unsure_json()),
-        "transcript" => println!(
-            "{}",
-            panel::transcript_json(&std::env::args().nth(2).unwrap_or_default())
-        ),
-        "controls" => {
-            let state = std::env::args().nth(2).unwrap_or_default();
-            let split = std::env::args().nth(3).as_deref() == Some("split");
-            println!("{}", panel::controls_json(&state, split));
-        }
+        "tag-menu" | "unsure" | "transcript" | "controls" => panel::cli(USAGE),
+        "play" => clips::cli(USAGE),
         "name" => {
             let args: Vec<String> = std::env::args().skip(2).collect();
             match args.split_first() {
