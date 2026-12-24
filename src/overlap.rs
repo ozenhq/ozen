@@ -16,6 +16,10 @@ const SPEECH_RMS: f32 = 0.0125;
 // A louder room (fans spinning up under load) moved that noise to -38 dB median, right on SPEECH_RMS, so over half
 // its frames passed and every 15s mic chunk came back as "Okay.". Speech must also be 6 dB over the noise floor.
 const NOISE_MARGIN: f32 = 2.0;
+/// Speech next to louder speech may be this quiet. Of 28 clips played at a third of their loudness, 24% of words were
+/// wrong without this and 20% with it; at full loudness it changed nothing.
+const QUIET_RMS: f32 = 0.004;
+const PAUSE: usize = 11; // frames of 30 ms: a longer pause ends an utterance
 const WINDOW: usize = SR * 3 / 2; // 1.5s; voiceprints this short are noisy, but only decide whether to try separating
 const HOP: usize = SR * 3 / 4;
 // Both checks measured on real voices (LibriSpeech mixes, and pairs played into a room and recorded by ozen):
@@ -70,6 +74,30 @@ pub fn percentile(v: &[f32], q: f64) -> f32 {
     s[lo] + (s[hi] - s[lo]) * (pos - lo as f64) as f32
 }
 
+/// Adds frames `first..=last` to the last group if the pause between them is short, else as a new one.
+fn join(groups: &mut Vec<(usize, usize)>, (first, last): (usize, usize)) {
+    match groups.last_mut() {
+        Some(g) if first.saturating_sub(g.1) <= PAUSE => g.1 = g.1.max(last),
+        _ => groups.push((first, last)),
+    }
+}
+
+/// The furthest frame louder than `quiet` along `frames`, up to the first pause.
+fn reach(frames: impl Iterator<Item = usize>, r: &[f32], quiet: f32) -> Option<usize> {
+    let (mut found, mut silent) = (None, 0);
+    for i in frames {
+        if r[i] > quiet {
+            (found, silent) = (Some(i), 0);
+        } else {
+            silent += 1;
+            if silent > PAUSE {
+                break;
+            }
+        }
+    }
+    found
+}
+
 /// Split on pauses so each piece is one speaker turn; Whisper segments span speaker changes. `floor` is the
 /// source's learned background level: a frame is speech only at NOISE_MARGIN times it or more.
 /// (start seconds, piece) with ~0.1s padding.
@@ -81,15 +109,19 @@ pub fn utterances(audio: &[f32], floor: f32, min_len: f64) -> Vec<(f64, &[f32])>
     let cut = SPEECH_RMS
         .max(NOISE_MARGIN * floor)
         .max(0.15 * percentile(&r, 95.0));
-    let voiced: Vec<usize> = (0..r.len()).filter(|i| r[*i] > cut).collect();
     let mut groups: Vec<(usize, usize)> = vec![];
-    for &i in &voiced {
-        match groups.last_mut() {
-            Some((_, last)) if (i - *last) as f64 * 0.03 <= 0.35 => *last = i,
-            _ => groups.push((i, i)),
-        }
+    for i in (0..r.len()).filter(|&i| r[i] > cut) {
+        join(&mut groups, (i, i));
     }
-    groups
+    // A sentence starts and ends quieter than its middle, and `cut` alone dropped those words.
+    let quiet = QUIET_RMS.max(NOISE_MARGIN * floor).min(cut);
+    let mut whole: Vec<(usize, usize)> = vec![];
+    for (first, last) in groups {
+        let start = reach((0..first).rev(), &r, quiet).unwrap_or(first);
+        let end = reach(last + 1..r.len(), &r, quiet).unwrap_or(last);
+        join(&mut whole, (start, end));
+    }
+    whole
         .into_iter()
         .filter_map(|(first, last)| {
             let (s, e) = (
