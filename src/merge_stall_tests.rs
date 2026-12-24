@@ -37,7 +37,7 @@ fn append(n: usize) -> Duration {
 }
 
 #[test]
-fn applying_twenty_thousand_records_never_holds_back_a_live_append_for_the_whole_apply() {
+fn applying_twenty_thousand_records_never_holds_back_a_live_append_for_a_tenth_of_the_apply() {
     let _cwd = crate::CWD
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
