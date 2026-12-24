@@ -51,3 +51,55 @@ fn unleak_silences_the_quieter_track() {
     assert!(out[0].iter().all(|v| *v == 1.0));
     assert!(out[1][..FRAME].iter().all(|v| *v == 0.0) && out[1][FRAME..].iter().all(|v| *v == 1.0));
 }
+
+/// 16 kHz tone: (seconds, RMS) one after another.
+fn tone(parts: &[(f64, f32)]) -> Vec<f32> {
+    let mut out = vec![];
+    for &(secs, level) in parts {
+        let n = (secs * SR as f64) as usize;
+        out.extend((0..n).map(|i| level * std::f32::consts::SQRT_2 * (i as f32 * 0.7).sin()));
+    }
+    out
+}
+
+/// The utterances of `parts`, as (start, end) in tenths of a second.
+fn heard(parts: &[(f64, f32)], floor: f32) -> Vec<(i32, i32)> {
+    let audio = tone(parts);
+    let tenths = |s: f64| (s * 10.0).round() as i32;
+    utterances(&audio, floor, 0.3)
+        .iter()
+        .map(|(t, c)| (tenths(*t), tenths(t + c.len() as f64 / SR as f64)))
+        .collect()
+}
+
+#[test]
+fn a_sentence_keeps_its_quiet_start_and_end() {
+    let said = [
+        (1.0, 0.0005),
+        (0.5, 0.007),
+        (1.0, 0.03),
+        (0.5, 0.007),
+        (1.0, 0.0005),
+    ];
+    assert_eq!(heard(&said, 0.0005), [(9, 31)]);
+}
+
+#[test]
+fn quiet_sound_alone_is_still_no_speech() {
+    assert_eq!(
+        heard(&[(1.0, 0.0005), (1.0, 0.007), (1.0, 0.0005)], 0.0005),
+        []
+    );
+}
+
+#[test]
+fn a_noisy_room_does_not_stretch_a_sentence() {
+    let said = [(1.0, 0.006), (1.0, 0.05), (1.0, 0.006)];
+    assert_eq!(heard(&said, 0.006), [(9, 21)]);
+}
+
+#[test]
+fn a_pause_still_splits_two_turns() {
+    let said = [(1.0, 0.03), (0.3, 0.007), (0.6, 0.0005), (1.0, 0.03)];
+    assert_eq!(heard(&said, 0.0005), [(0, 14), (18, 29)]);
+}

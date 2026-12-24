@@ -2,13 +2,15 @@
 //! Whisper (src/whisper.rs), drops mic echo of call/local (computer) audio, labels each line by speaker (ECAPA
 //! voiceprints, src/ecapa.rs), splits people talking at once (src/overlap.rs), and appends to OUT and lines.jsonl
 //! (with voiceprints, for tagging in the menu bar panel). Ported from transcribe.py.
+use crate::clips;
 use crate::ecapa::Ecapa;
+use crate::hearing::Hearing;
 use crate::ignore::{IGNORE, MARGIN as IGNORE_MARGIN};
+use crate::last_speaker::LastSpeaker;
 use crate::overlap::{self, SILENCE_RMS, SR, dot, frame_rms, percentile, rms};
 use crate::separate::Separator;
 use crate::text;
 use crate::transcribe_io::{free_bytes, load_audio, open_lines};
-use crate::whisper::Whisper;
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -91,7 +93,7 @@ fn hint_words() -> Vec<String> {
 }
 
 struct Transcriber {
-    whisper: Whisper,
+    hearing: Hearing,
     ecapa: Ecapa,
     separator: Arc<OnceLock<Separator>>, // loaded in the background; clips stay whole until then
     speakers: Vec<Speaker>,              // named ones come from the registry
@@ -101,6 +103,7 @@ struct Transcriber {
     last_pull: Option<Instant>,
     unknown: usize,
     run: u64, // S1, S2... are per run: lines carry it so the panel can group a label's lines
+    last_speaker: LastSpeaker,
     last_lang: HashMap<String, String>, // per source; short clips reuse it
     last_text: HashMap<String, String>, // per source; previous line, given to Whisper as context
     active: Vec<(f64, f64, Option<Vec<f32>>)>, // when call or local audio played, with its print (None under 1s)
@@ -242,7 +245,8 @@ impl Transcriber {
             })
     }
 
-    fn who(&mut self, clip: &[f32], e: &[f32]) -> String {
+    /// Who said a clip heard at `t` on source `tag`.
+    fn who(&mut self, clip: &[f32], e: &[f32], tag: &str, t: f64) -> String {
         // ponytail: nearest ignored line, O(ignored lines) per utterance; fine for thousands
         let near = self.ignored.iter().map(|p| dot(p, e)).fold(-1f32, f32::max);
         let named = self
@@ -254,6 +258,17 @@ impl Transcriber {
         if !self.ignored.is_empty() && near >= self.same + IGNORE_MARGIN && near > named {
             return IGNORE.into(); // closer to a voice you ignored than to anyone you know
         }
+        let secs = clip.len() as f64 / SR as f64;
+        let best = self.best(e, self.speakers.iter()).map_or(-1.0, |b| b.1);
+        let speakers = &self.speakers;
+        let close_to = |n: &str| speakers.iter().find(|s| s.label == n).map(|s| dot(&s.e, e));
+        if let Some(name) = self
+            .last_speaker
+            .keeps(tag, t, secs, self.same, best, close_to)
+        {
+            return name;
+        }
+        self.last_speaker_heard(e, tag, t, secs);
         if clip.len() < MIN_EMBED {
             // A short clip's print is too noisy to found or reshape a voice: label it only on a strong match.
             return match self.best(e, self.speakers.iter()) {
@@ -286,6 +301,17 @@ impl Transcriber {
         label
     }
 
+    /// Remember a person you named as the last speaker of `tag`, when this clip matches them best.
+    fn last_speaker_heard(&mut self, e: &[f32], tag: &str, t: f64, secs: f64) {
+        if let Some((i, close)) = self.best(e, self.speakers.iter())
+            && !anon(&self.speakers[i].label)
+        {
+            let name = self.speakers[i].label.clone();
+            self.last_speaker
+                .heard(tag, &name, t, secs, self.same, close);
+        }
+    }
+
     /// How unsure src/train.rs would be about this line (same formula), so Review can ask before the next retrain.
     fn doubt(&self, e: &[f32]) -> Option<f64> {
         let mut sims: Vec<f32> = self
@@ -312,9 +338,9 @@ impl Transcriber {
             .get(tag)
             .map_or(LANG, String::as_str)
             .to_string();
-        let (heard, lang, _) = self
-            .whisper
-            .decode(clip, &prompt, &lang, None)
+        let (heard, lang) = self
+            .hearing
+            .decode(clip, &prompt, &lang)
             .map_err(|e| e.to_string())?;
         let t = text::kept(&heard, &words);
         self.last_lang.insert(tag.into(), lang);
@@ -432,7 +458,7 @@ impl Transcriber {
                 if text.is_empty() {
                     continue;
                 }
-                let mut spk = self.who(&clip, &e);
+                let mut spk = self.who(&clip, &e, tag, t0);
                 if spk == IGNORE {
                     println!("ignored voice dropped {:.1}s", t1 - t0);
                     continue;
@@ -513,6 +539,7 @@ impl Transcriber {
             if text != heard {
                 rec["heard"] = json!(heard); // what Whisper said; fixes learn from this, not the correction
             }
+            clips::keep_unsure(&rec, &audio, start, end);
             writeln!(lj, "{rec}")?;
             wrote += 1;
         }
@@ -520,13 +547,22 @@ impl Transcriber {
     }
 }
 
+/// How long a chunk is, from its header. One whose recorder was killed has no length there: the longest.
+fn chunk_sec(f: &Path) -> f64 {
+    hound::WavReader::open(f)
+        .map(|w| f64::from(w.duration()) / f64::from(w.spec().sample_rate))
+        .ok()
+        .filter(|&s| s > 0.0)
+        .unwrap_or(15.0)
+}
+
 /// Separating people talking at once costs ~0.75x real time per such utterance: skip it while more than this many
-/// chunks wait (two 15s windows), so it never makes the transcript fall behind; those lines stay merged.
+/// chunks wait (four sentences of three sources), so it never makes the transcript fall behind; those lines stay merged.
 fn separate_backlog() -> usize {
     std::env::var("OZEN_SEPARATE_BACKLOG")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(6)
+        .unwrap_or(12)
 }
 
 /// A whole line this short, after a speaker's consecutive turns merge, is mostly a noise burst Whisper turned into
@@ -606,7 +642,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
     let keep_audio: usize = std::env::var("OZEN_KEEP_AUDIO")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(20);
+        .unwrap_or(60);
     let separator = Arc::new(OnceLock::new());
     let bg = Arc::clone(&separator);
     // A first run's download takes minutes, and the live transcript must not wait for it.
@@ -617,7 +653,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
         Err(e) => println!("voice separation unavailable: {e}"), // offline on first run: transcribe without it
     });
     let mut t = Transcriber {
-        whisper: Whisper::load()?,
+        hearing: Hearing::load()?,
         ecapa: Ecapa::load()?,
         separator,
         speakers: vec![],
@@ -627,6 +663,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
         last_pull: None,
         unknown: 0,
         run: now() as u64,
+        last_speaker: LastSpeaker::default(),
         last_lang: HashMap::new(),
         last_text: HashMap::new(),
         active: vec![],
@@ -635,6 +672,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
     };
     t.load_registry();
     trim_pace();
+    clips::trim();
     println!("transcribing {} -> {}", chunks.display(), out.display());
     let mut disk_full = false; // logged once per full-disk spell, not on every retry
     loop {
@@ -654,11 +692,13 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
                 .ok()
                 .and_then(|m| m.elapsed().ok());
             if tag == "mic"
-                && t.covered.values().copied().fold(f64::INFINITY, f64::min) < t_chunk + 14.0
+                && t.covered.values().copied().fold(f64::INFINITY, f64::min)
+                    < t_chunk + chunk_sec(&f) - 1.0
                 && age.is_some_and(|a| a < Duration::from_secs(40))
             {
                 continue;
             }
+            t.hearing.follow();
             let began = now();
             let (mut sec, mut wrote, mut error) = (0.0, 0, None);
             match t.chunk(&f, ms, tag, chunks, out) {
@@ -731,7 +771,8 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
             .map(|g| start_ms(g) as f64 / 1000.0)
             .fold(now(), f64::min);
         t.active.retain(|x| x.1 > oldest - 120.0);
+        clips::trim();
         t.load_registry();
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(250)); // a sentence is a chunk now: it shows right after it is said
     }
 }

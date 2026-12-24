@@ -1,10 +1,9 @@
 //! What the menu bar panel shows, decided here so it's tested with the rest of ozen: the tag menu for a line
-//! (`ozen tag-menu`), the lines Review asks about (`ozen unsure`), the control buttons (`ozen controls`) and the
+//! (`ozen tag-menu`, src/tag_menu.rs), the lines Review asks about (`ozen unsure`), the control buttons (`ozen controls`) and the
 //! transcript itself with its timeline and footer (`ozen transcript`).
 //! The menu bar app (src/bin/bar) only draws these.
 use crate::fixes::read;
 use crate::ignore::is_ignored;
-use crate::voices::{anon, speaker};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -16,15 +15,13 @@ const TAGS: &str = "tags.json";
 const LABELS: &str = "labels.json";
 const STATS: &str = "stats.json";
 const JUNK: &str = "junk.json";
-const REGISTRY: &str = "voices/voices";
 const UNSURE: f64 = 0.08; // src/train.rs UNSURE: this close to the threshold, or to a second person
 const REVIEW_AGE: f64 = 600.0; // after 10 minutes nobody remembers who said what
 const SHOWN: usize = 400; // transcript lines in the panel
 const HISTORY: usize = 5000; // lines.jsonl rows the timeline spans
-const SAME_HOUR: f64 = 3600.0; // older lines carry no run: an S-label's lines within an hour are one voice
 
 /// Every transcript line the panel shows: all of lines.jsonl (notes too) but the old echoes in junk.json.
-fn rows() -> Vec<Row> {
+pub(crate) fn rows() -> Vec<Row> {
     let junk: BTreeSet<String> = fs::read(JUNK)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -42,62 +39,8 @@ fn rows() -> Vec<Row> {
         .collect()
 }
 
-fn str_of<'a>(r: &'a Row, k: &str) -> &'a str {
+pub(crate) fn str_of<'a>(r: &'a Row, k: &str) -> &'a str {
     r.get(k).and_then(Value::as_str).unwrap_or("")
-}
-
-fn item(title: &str, action: &str, arg: Value) -> Value {
-    json!({"title": title, "action": action, "arg": arg})
-}
-
-/// The menu for tagging line `id`: people you can pick, a new person, ignoring the voice (as a new ignored voice or
-/// one already ignored), every line of this run's unnamed speaker at once, and clearing the tag.
-/// Actions: "tag" (arg: name), "new", "ignore" (arg: line ids), "separator".
-fn tag_menu(id: &str, rows: &[Row], tags: &Row, labels: &Row, registry: &[String]) -> Vec<Value> {
-    let tagged = tags.values().filter_map(Value::as_str);
-    let people: BTreeSet<&str> = registry
-        .iter()
-        .map(String::as_str)
-        .chain(tagged.clone())
-        .filter(|n| !n.is_empty() && !is_ignored(n))
-        .collect();
-    let mut menu: Vec<Value> = people.iter().map(|n| item(n, "tag", json!(n))).collect();
-    if !menu.is_empty() {
-        menu.push(item("", "separator", Value::Null));
-    }
-    menu.push(item("New person…", "new", Value::Null));
-    menu.push(item("Ignore this voice", "ignore", json!([id])));
-    let ignored: BTreeSet<&str> = tagged.filter(|n| is_ignored(n)).collect();
-    for n in ignored {
-        menu.push(item(&format!("Same voice as {n}"), "tag", json!(n)));
-    }
-    // Only session labels: a named person (you) is never one click from being ignored.
-    if let Some(line) = rows.iter().find(|r| str_of(r, "id") == id)
-        && let spk = speaker(line, tags, labels)
-        && anon(spk)
-    {
-        let run = line.get("run").and_then(Value::as_i64);
-        let t = line.get("t").and_then(Value::as_f64).unwrap_or(0.0);
-        // S1, S2... restart with the transcriber, so only that run's lines are the same voice.
-        let same: Vec<&str> = rows
-            .iter()
-            .filter(|r| speaker(r, tags, labels) == spk)
-            .filter(|r| match run {
-                Some(_) => r.get("run").and_then(Value::as_i64) == run,
-                None => (r.get("t").and_then(Value::as_f64).unwrap_or(0.0) - t).abs() < SAME_HOUR,
-            })
-            .map(|r| str_of(r, "id"))
-            .collect();
-        let s = if same.len() == 1 { "" } else { "s" };
-        menu.push(item(
-            &format!("Ignore all {} line{s} by {spk}", same.len()),
-            "ignore",
-            json!(same),
-        ));
-    }
-    menu.push(item("", "separator", Value::Null));
-    menu.push(item("Clear tag", "tag", json!("")));
-    menu
 }
 
 /// Untagged lines ozen isn't sure who said, most uncertain first: the last retrain's verdict once there is one,
@@ -152,28 +95,25 @@ fn controls(state: &str, split: bool, queued: usize) -> Value {
     })
 }
 
-fn registry() -> Vec<String> {
-    fs::read_dir(REGISTRY)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|f| {
-            read(f.path().to_str()?)
-                .get("name")?
-                .as_str()
-                .map(String::from)
-        })
-        .collect()
-}
-
-pub fn tag_menu_json(id: &str) -> Value {
-    json!(tag_menu(
-        id,
-        &rows(),
-        &crate::crdt::read_map(TAGS),
-        &read(LABELS),
-        &registry()
-    ))
+/// `ozen tag-menu ID | unsure | transcript [PENDING] | controls STATE [split]`: the panel's JSON.
+pub fn cli(usage: &str) {
+    let arg = |i| std::env::args().nth(i);
+    let out = match arg(1).as_deref().unwrap_or("") {
+        "tag-menu" => match arg(2) {
+            Some(id) => crate::tag_menu::json(&id),
+            None => {
+                println!("{usage}");
+                std::process::exit(2);
+            }
+        },
+        "unsure" => unsure_json(),
+        "transcript" => transcript_json(&arg(2).unwrap_or_default()),
+        _ => controls_json(
+            &arg(2).unwrap_or_default(),
+            arg(3).as_deref() == Some("split"),
+        ),
+    };
+    println!("{out}");
 }
 
 pub fn unsure_json() -> Value {

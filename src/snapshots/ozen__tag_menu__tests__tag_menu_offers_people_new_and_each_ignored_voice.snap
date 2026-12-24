@@ -1,5 +1,5 @@
 ---
-source: src/panel.rs
+source: src/tag_menu.rs
 expression: menu
 ---
 [
