@@ -4,7 +4,7 @@
 # CI doesn't run on pull requests (ozen#132), so this is what keeps a convergence bug off main between
 # daily runs (OFE-67). Turn it on once per clone: `git config core.hooksPath .githooks`.
 # Other pushes skip it; `OZEN_SKIP_SYNC_TESTS=1 git push` skips it on purpose.
-RUN="${GITHUB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+RUN=$(sh scripts/run-code.sh); export RUN
 zero=0000000000000000000000000000000000000000
 touched=
 while read -r _ local_sha _ remote_sha; do

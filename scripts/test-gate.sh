@@ -2,10 +2,11 @@
 # The test steps of .github/workflows/ci.yml. CI runs this with no argument: every test, then the sync tests
 # with serde_json's preserve_order. `sync --release` runs the suites .githooks/pre-push runs; --release is the
 # only argument sync mode accepts. `run <step> [--why-on <code> "<cause>"] <command...>` runs one command of a CI step.
-# A failing step prints a run code, the step, the exact command, the exit code and a hint, then exits with that code.
+# A failing step prints the run code, the step and the exit code. A plain command is printed once with a hint;
+# a shell script (sh -c, bash -c) is not printed: the error output above names the failing command.
 # The cause is printed only when the exit code is the one named by --why-on.
 set -eu
-RUN="${GITHUB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}-${GITHUB_RUN_ATTEMPT:-1}"
+RUN="${RUN:-$(sh "$(dirname "$0")/run-code.sh")}"
 USAGE="Usage: scripts/test-gate.sh [sync [--release] | run <step> [--why-on <code> \"<cause>\"] <command...>]"
 PRESERVE='(test(/^(crdt|merge|sync)::/) - test(/golden/)) | test(/^merging_two_macs/)'
 SYNC='test(/^(crdt|merge|sync)::/) | test(/^merging_two_macs/)'
@@ -16,13 +17,15 @@ bad() {
 }
 # q prints each argument in single quotes, so the printed command can be pasted and run.
 q() { for a in "$@"; do printf " '%s'" "$(printf '%s' "$a" | sed "s/'/'\\\\''/g")"; done; }
-# report prints the failure from the command's own argv. The cause is shown only for the exit code it was given for.
+# report prints one failure line. shell is 1 for a sh/bash -c script, whose body is not printed.
 report() {
-  code=$1; step=$2; cmd=$3; want=$4; cause=$5
+  code=$1; step=$2; cmd=$3; want=$4; cause=$5; shell=$6
   if [ -n "$cause" ] && [ "$code" = "$want" ]; then
-    echo "test-gate[$RUN]: step $step failed with exit code $code: $cmd. $cause." >&2
+    echo "test-gate[$RUN]: step $step failed with exit code $code: $cause." >&2
+  elif [ "$shell" = 1 ]; then
+    echo "test-gate[$RUN]: step $step failed with exit code $code. See the error output above." >&2
   else
-    echo "test-gate[$RUN]: step $step failed with exit code $code: $cmd. If no error shows above, the command failed with no output; run it alone: $cmd" >&2
+    echo "test-gate[$RUN]: step $step failed with exit code $code: $cmd. If no error shows above, the command failed with no output; run it alone as printed above." >&2
   fi
   exit "$code"
 }
@@ -35,10 +38,15 @@ step_run() {
     want=$2; cause=$3; shift 3
   fi
   [ $# -ge 1 ] || bad "step '$step' needs a command"
+  shell=0
+  case "$1" in
+    sh|bash|*/sh|*/bash)
+      for x in "$@"; do [ "$x" = -c ] && shell=1; done ;;
+  esac
   "$@" || {
     code=$?
     cmd=$(q "$@")
-    report "$code" "$step" "${cmd# }" "$want" "$cause"
+    report "$code" "$step" "${cmd# }" "$want" "$cause" "$shell"
   }
 }
 need_tool() {
