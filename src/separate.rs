@@ -8,11 +8,11 @@
 use candle_core::{Device, Result, Tensor};
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Command;
 
 const DIR: &str = "models/checkpoints/MossFormer2_SS_16K"; // where ClearVoice kept it, so no second download
 const WEIGHTS: &str = "last_best_checkpoint.pt";
-const URL: &str = "https://huggingface.co/alibabasglab/MossFormer2_SS_16K/resolve/407cb030cd66340918ebb6c8cc63b18f8592cdbe/last_best_checkpoint.pt";
+const REPO: &str = "alibabasglab/MossFormer2_SS_16K";
+const REV: &str = "407cb030cd66340918ebb6c8cc63b18f8592cdbe";
 const SR: usize = 16000;
 const WINDOW: usize = 2 * SR; // decode_window: 2
 const STRIDE: usize = WINDOW * 3 / 4;
@@ -195,20 +195,7 @@ impl candle_core::CustomOp2 for GroupedConv {
 
 impl Separator {
     pub fn load() -> std::result::Result<Self, String> {
-        let path = Path::new(DIR).join(WEIGHTS);
-        if !path.exists() {
-            std::fs::create_dir_all(DIR).map_err(|e| e.to_string())?;
-            let ok = Command::new("curl")
-                .args(["-sfL", "--retry", "3", "-o"])
-                .arg(&path)
-                .arg(URL)
-                .status()
-                .is_ok_and(|s| s.success());
-            if !ok {
-                let _ = std::fs::remove_file(&path);
-                return Err(format!("download {URL} failed"));
-            }
-        }
+        let path = crate::weights::local_or_hub(Path::new(DIR).join(WEIGHTS), REPO, REV, WEIGHTS)?;
         let dev = Device::new_metal(0).unwrap_or(Device::Cpu);
         let w = candle_core::pickle::read_all_with_key(&path, Some("model"))
             .map_err(|e| format!("{}: {e}", path.display()))?
