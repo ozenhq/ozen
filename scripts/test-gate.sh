@@ -16,7 +16,8 @@ bad() {
   exit 2
 }
 # q prints each argument in single quotes, so the printed command can be pasted and run.
-q() { for a in "$@"; do printf " '%s'" "$(printf '%s' "$a" | sed "s/'/'\\\\''/g")"; done; }
+# The x sentinel keeps trailing newlines, which $(...) would drop.
+q() { for a in "$@"; do e=$(printf '%sx' "$a" | sed "s/'/'\\\\''/g"); printf " '%s'" "${e%x}"; done; }
 # report prints one failure line. shell is 1 for a sh/bash -c script, whose body is not printed.
 report() {
   code=$1; step=$2; cmd=$3; want=$4; cause=$5; shell=$6
@@ -25,7 +26,7 @@ report() {
   elif [ "$shell" = 1 ]; then
     echo "test-gate[$RUN]: step $step failed with exit code $code. See the error output above." >&2
   else
-    echo "test-gate[$RUN]: step $step failed with exit code $code: $cmd. If no error shows above, the command failed with no output; run it alone as printed above." >&2
+    echo "test-gate[$RUN]: step $step failed with exit code $code: $cmd. If no error shows above, the command failed with no output; run it alone as printed in this line." >&2
   fi
   exit "$code"
 }
