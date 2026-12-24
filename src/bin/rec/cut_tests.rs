@@ -42,7 +42,7 @@ fn long_speech_ends_at_a_smaller_pause() {
 
 #[test]
 fn talk_or_silence_without_a_pause_ends_at_fifteen_seconds() {
-    assert_eq!(ends(&[(31.0, 0.03, 0.0)]), [15.0, 30.0]);
+    assert_eq!(ends(&[(31.0, 0.03, 0.0)]), [15.0, 30.1]);
     assert_eq!(ends(&[(31.0, 0.001, 0.0)]), [15.0, 30.0]);
 }
 
@@ -69,4 +69,25 @@ fn level_of_both_sample_kinds() {
         .collect();
     assert_eq!((level(&floats, true), level(&ints, false)), (0.5, 0.5));
     assert_eq!(level(&[], true), 0.0);
+}
+
+#[test]
+fn silence_before_a_sentence_does_not_make_it_long() {
+    // a breath of 0.3 s, 10 s into the chunk but 1 s into the sentence
+    let said = [
+        (10.0, 0.001, 0.0),
+        (1.0, 0.03, 0.0),
+        (0.3, 0.001, 0.0),
+        (1.5, 0.03, 0.0),
+        (1.0, 0.001, 0.0),
+    ];
+    assert_eq!(ends(&said), [13.3]);
+}
+
+#[test]
+fn a_sentence_that_starts_late_is_not_cut_at_fifteen_seconds() {
+    assert_eq!(
+        ends(&[(14.0, 0.001, 0.0), (4.0, 0.03, 0.0), (1.0, 0.001, 0.0)]),
+        [18.5]
+    );
 }

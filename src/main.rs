@@ -13,6 +13,7 @@ mod fixes;
 mod hearing;
 mod icon;
 mod ignore;
+mod last_speaker;
 mod low_disk_alert;
 mod mcp;
 mod meetings;

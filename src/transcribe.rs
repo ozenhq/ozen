@@ -6,6 +6,7 @@ use crate::clips;
 use crate::ecapa::Ecapa;
 use crate::hearing::Hearing;
 use crate::ignore::{IGNORE, MARGIN as IGNORE_MARGIN};
+use crate::last_speaker::LastSpeaker;
 use crate::overlap::{self, SILENCE_RMS, SR, dot, frame_rms, percentile, rms};
 use crate::separate::Separator;
 use crate::text;
@@ -102,6 +103,7 @@ struct Transcriber {
     last_pull: Option<Instant>,
     unknown: usize,
     run: u64, // S1, S2... are per run: lines carry it so the panel can group a label's lines
+    last_speaker: LastSpeaker,
     last_lang: HashMap<String, String>, // per source; short clips reuse it
     last_text: HashMap<String, String>, // per source; previous line, given to Whisper as context
     active: Vec<(f64, f64, Option<Vec<f32>>)>, // when call or local audio played, with its print (None under 1s)
@@ -243,7 +245,8 @@ impl Transcriber {
             })
     }
 
-    fn who(&mut self, clip: &[f32], e: &[f32]) -> String {
+    /// Who said a clip heard at `t` on source `tag`.
+    fn who(&mut self, clip: &[f32], e: &[f32], tag: &str, t: f64) -> String {
         // ponytail: nearest ignored line, O(ignored lines) per utterance; fine for thousands
         let near = self.ignored.iter().map(|p| dot(p, e)).fold(-1f32, f32::max);
         let named = self
@@ -255,6 +258,17 @@ impl Transcriber {
         if !self.ignored.is_empty() && near >= self.same + IGNORE_MARGIN && near > named {
             return IGNORE.into(); // closer to a voice you ignored than to anyone you know
         }
+        let secs = clip.len() as f64 / SR as f64;
+        let best = self.best(e, self.speakers.iter()).map_or(-1.0, |b| b.1);
+        let speakers = &self.speakers;
+        let close_to = |n: &str| speakers.iter().find(|s| s.label == n).map(|s| dot(&s.e, e));
+        if let Some(name) = self
+            .last_speaker
+            .keeps(tag, t, secs, self.same, best, close_to)
+        {
+            return name;
+        }
+        self.last_speaker_heard(e, tag, t, secs);
         if clip.len() < MIN_EMBED {
             // A short clip's print is too noisy to found or reshape a voice: label it only on a strong match.
             return match self.best(e, self.speakers.iter()) {
@@ -285,6 +299,17 @@ impl Transcriber {
             count: 1.0,
         });
         label
+    }
+
+    /// Remember a person you named as the last speaker of `tag`, when this clip matches them best.
+    fn last_speaker_heard(&mut self, e: &[f32], tag: &str, t: f64, secs: f64) {
+        if let Some((i, close)) = self.best(e, self.speakers.iter())
+            && !anon(&self.speakers[i].label)
+        {
+            let name = self.speakers[i].label.clone();
+            self.last_speaker
+                .heard(tag, &name, t, secs, self.same, close);
+        }
     }
 
     /// How unsure src/train.rs would be about this line (same formula), so Review can ask before the next retrain.
@@ -433,7 +458,7 @@ impl Transcriber {
                 if text.is_empty() {
                     continue;
                 }
-                let mut spk = self.who(&clip, &e);
+                let mut spk = self.who(&clip, &e, tag, t0);
                 if spk == IGNORE {
                     println!("ignored voice dropped {:.1}s", t1 - t0);
                     continue;
@@ -638,6 +663,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
         last_pull: None,
         unknown: 0,
         run: now() as u64,
+        last_speaker: LastSpeaker::default(),
         last_lang: HashMap::new(),
         last_text: HashMap::new(),
         active: vec![],

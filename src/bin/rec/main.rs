@@ -19,7 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod cut;
 
-const CHUNK: Duration = Duration::from_secs(16); // if the sources that decide the cut went quiet for good
+const CHUNK: Duration = Duration::from_secs(31); // silence, then talk; if the sources that decide the cut went quiet for good
 const MEETING_APPS: [&str; 7] = [
     "us.zoom.xos",
     "com.google.Chrome",
