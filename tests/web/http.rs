@@ -16,6 +16,9 @@ fn requests_without_or_with_a_wrong_token_get_401() {
         "",
     );
     assert_eq!(wrong.status, 401);
+    for path in ["/api/start", "/api/pause", "/api/stop"] {
+        assert_eq!(send(app.port, "POST", path, &[], "").status, 401, "{path}");
+    }
 }
 
 #[test]
@@ -48,6 +51,10 @@ fn a_foreign_origin_or_host_gets_403_even_with_the_token() {
         "",
     );
     assert_eq!(foreign_host.status, 403);
+    // a name that resolves to loopback is still not the panel's address
+    let alias = format!("localhost:{}", app.port);
+    let rebound = send(app.port, "GET", "/", &[("Host", &alias)], "");
+    assert_eq!(rebound.status, 403);
 }
 
 #[test]
@@ -115,6 +122,8 @@ fn bad_model_requests_get_400_and_change_nothing() {
         r#"{"id":"rm -rf"}"#,
         r#"{"url":"ftp://speech.example.test"}"#,
         r#"{}"#,
+        r#"{"id":1}"#,
+        r#"{"url":"https://speech.example.test","name":"two words"}"#,
         "not json",
         huge.as_str(),
     ] {
