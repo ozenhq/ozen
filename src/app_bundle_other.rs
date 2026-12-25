@@ -11,8 +11,6 @@ pub(crate) fn prepare(_built: &str, _bin: &str) -> bool {
     unsupported("the location helper")
 }
 
-pub(crate) fn drop_script_envs() {}
-
 pub(crate) fn prepare_rec() -> bool {
     unsupported("recording")
 }

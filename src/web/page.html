@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ozen</title>
+<style>
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #1b1b1f; --muted: #4a4a55; --line: #8a8a96;
+  --accent: #0a4aa8; --warn: #8a4b00; --err: #a4141c; --focus: #0a4aa8; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #16161a; --fg: #f0f0f4; --muted: #b8b8c4; --line: #8a8a96;
+    --accent: #8ab4ff; --warn: #ffcf8a; --err: #ff9a9a; --focus: #8ab4ff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; min-width: 0; }
+main { max-width: 52rem; margin: 0 auto; padding: 1rem; overflow-wrap: anywhere; }
+h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+h2 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+p { margin: .4rem 0; }
+.muted { color: var(--muted); }
+button, select, input, summary { font: inherit; min-height: 44px; }
+button { padding: .3rem .9rem; border: 1px solid var(--fg); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; border-style: dashed; }
+select, input { width: 100%; max-width: 100%; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+label { display: block; margin: .6rem 0 .2rem; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.controls { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+#status { font-size: 1.15rem; font-weight: 600; }
+#warnings { border-left: 4px solid var(--warn); padding-left: .75rem; color: var(--warn); }
+#warnings ul { margin: .25rem 0; padding-left: 1.2rem; }
+#message { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; }
+#error { border: 2px solid var(--err); border-radius: 6px; padding: .75rem; color: var(--err); }
+#error button { margin-top: .5rem; }
+#server-form { margin-top: .5rem; }
+#server-form button { margin-top: .75rem; }
+details { margin-top: .75rem; }
+summary { cursor: pointer; }
+#lines { list-style: none; margin: 0; padding: 0; }
+#lines .day { font-weight: 700; color: var(--muted); margin: 1rem 0 .25rem; }
+#lines li.line { border-bottom: 1px solid var(--line); padding: .45rem 0; }
+#lines .meta { font-size: .9rem; color: var(--muted); }
+#lines .meta span { margin-left: .5rem; font-weight: 600; color: var(--fg); }
+#lines p { margin: .15rem 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ozen</h1>
+  <div class="controls" role="group" aria-label="Recording">
+    <button id="start" type="button" disabled>Start</button>
+    <button id="pause" type="button" disabled>Pause</button>
+    <button id="stop" type="button" disabled>Stop</button>
+  </div>
+  <p id="status" role="status" aria-busy="true">Loading</p>
+  <section id="warnings" aria-label="Warnings" hidden>
+    <h2>Warnings</h2>
+    <ul id="warning-list"></ul>
+  </section>
+  <p id="message" aria-live="polite" hidden></p>
+  <div id="error" role="alert" hidden>
+    <p>Ozen is not answering.</p>
+    <button id="retry" type="button">Retry</button>
+  </div>
+
+  <section aria-labelledby="model-h">
+    <h2 id="model-h">Model</h2>
+    <label for="model">Speech model</label>
+    <select id="model" disabled></select>
+    <details>
+      <summary>Speech server</summary>
+      <form id="server-form">
+        <label for="url">Server URL (http:// or https://)</label>
+        <input id="url" type="url" required autocomplete="off" spellcheck="false">
+        <label for="name">Model name (optional, one word)</label>
+        <input id="name" type="text" autocomplete="off" spellcheck="false">
+        <button id="server-submit" type="submit">Use this server</button>
+      </form>
+    </details>
+  </section>
+
+  <section aria-labelledby="lines-h">
+    <h2 id="lines-h">Transcript</h2>
+    <p id="empty" class="muted" hidden>No transcript yet. Press Start.</p>
+    <ul id="lines" aria-live="polite"></ul>
+  </section>
+</main>
+<script>
+(() => {
+  'use strict';
+  const token = location.hash.slice(1);
+  const $ = (id) => document.getElementById(id);
+  const WORDS = { recording: 'Recording', paused: 'Paused', stopped: 'Stopped', stopping: 'Stopping', processing: 'Processing' };
+  const pending = new Set();
+  let last = null; // the last state the page showed
+  let models = ''; // the model menu's last JSON: rebuilt only when it changes
+  let lastDay = '';
+  const shown = new Set(); // ids of the lines in the list: new lines are appended, shown ones are kept
+
+  const api = (path, method, body) => {
+    const opt = { method: method || 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + token } };
+    if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    return fetch(path, opt);
+  };
+
+  const say = (text, failed) => {
+    const m = $('message');
+    m.textContent = text ? (failed ? 'Not done: ' : '') + text : '';
+    m.hidden = !text;
+  };
+
+  // A pending command disables its button at once; the state decides the rest.
+  const buttons = (c) => {
+    const names = { start: c.start.enabled, pause: c.pause.enabled, stop: c.stop.enabled };
+    for (const k of Object.keys(names)) $(k).disabled = pending.has(k) || !names[k];
+    $('start').textContent = c.start.title;
+    $('pause').hidden = !!c.pause.hidden;
+    $('server-submit').disabled = pending.has('server');
+  };
+
+  const lines = (rows) => {
+    const list = $('lines');
+    for (const line of rows) {
+      if (shown.has(line.id)) continue;
+      shown.add(line.id);
+      if (line.day !== lastDay) {
+        const h = document.createElement('li');
+        h.className = 'day';
+        h.textContent = line.day;
+        list.append(h);
+        lastDay = line.day;
+      }
+      const li = document.createElement('li');
+      li.className = 'line';
+      li.dataset.id = line.id;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const time = document.createElement('time');
+      time.textContent = line.time;
+      const who = document.createElement('span');
+      who.textContent = line.speaker + (line.mark ? ' ' + line.mark : '');
+      meta.append(time, who);
+      const text = document.createElement('p');
+      text.dir = line.rtl ? 'rtl' : 'ltr';
+      text.textContent = line.text;
+      li.append(meta, text);
+      list.append(li);
+    }
+    $('empty').hidden = rows.length > 0 || shown.size > 0;
+  };
+
+  const show = (s) => {
+    last = s;
+    $('error').hidden = true;
+    $('status').setAttribute('aria-busy', 'false');
+    const queued = s.controls.queued > 0 ? ', ' + s.controls.queued + ' queued' : '';
+    $('status').textContent = (WORDS[s.status] || s.status) + queued;
+    buttons(s.controls);
+    $('warnings').hidden = s.health.length === 0;
+    $('warning-list').replaceChildren(...s.health.map((h) => {
+      const li = document.createElement('li');
+      li.textContent = h;
+      return li;
+    }));
+    const key = JSON.stringify(s.models);
+    if (key !== models) {
+      models = key;
+      $('model').replaceChildren(...s.models.map((m) => {
+        const o = document.createElement('option');
+        o.value = m.id;
+        o.textContent = m.available ? m.title : m.title + ': not trained yet';
+        o.disabled = !m.available;
+        o.selected = m.on;
+        return o;
+      }));
+    }
+    $('model').disabled = false;
+    lines(s.lines);
+  };
+
+  const fail = () => {
+    $('error').hidden = false;
+    $('status').setAttribute('aria-busy', 'false');
+    $('status').textContent = 'No connection';
+    for (const k of ['start', 'pause', 'stop']) $(k).disabled = true;
+    $('model').disabled = true;
+  };
+
+  const refresh = async () => {
+    try {
+      const r = await api('/api/state');
+      if (!r.ok) throw new Error(String(r.status));
+      show(await r.json());
+    } catch {
+      fail();
+    }
+  };
+
+  // The command answers {ok, message}. A failed command keeps the state the page showed before.
+  const send = async (name, path, body) => {
+    pending.add(name);
+    if (last) buttons(last.controls);
+    try {
+      const r = await api(path, 'POST', body);
+      const text = await r.text();
+      let j;
+      try { j = JSON.parse(text); } catch { j = { ok: false, message: text }; }
+      const ok = r.ok && j.ok === true;
+      say(j.message || (ok ? '' : 'the command failed'), !ok);
+    } catch {
+      say('Ozen is not answering', true);
+    } finally {
+      pending.delete(name);
+      if (last) buttons(last.controls);
+      refresh();
+    }
+  };
+
+  for (const [id, path] of [['start', '/api/start'], ['pause', '/api/pause'], ['stop', '/api/stop']]) {
+    $(id).addEventListener('click', () => send(id, path));
+  }
+  $('model').addEventListener('change', (e) => send('model', '/api/model', { id: e.target.value }));
+  $('server-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    send('server', '/api/model', { url: $('url').value.trim(), name: $('name').value.trim() });
+  });
+  $('retry').addEventListener('click', refresh);
+
+  refresh();
+  setInterval(refresh, 2000);
+})();
+</script>
+</body>
+</html>

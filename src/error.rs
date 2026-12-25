@@ -112,3 +112,30 @@ impl From<BadServer> for String {
         e.to_string()
     }
 }
+
+/// A second `ozen app` in the same folder: the first one holds `.app.lock`.
+#[derive(Debug)]
+pub struct AppRunning;
+
+impl fmt::Display for AppRunning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ozen app is already running in this folder: use its panel, or stop it first")
+    }
+}
+
+impl std::error::Error for AppRunning {}
+
+/// The Windows tray icon could not be made. The panel still runs at its URL.
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct NoTray(pub String);
+
+#[cfg(windows)]
+impl fmt::Display for NoTray {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "no tray icon, the panel still runs: {}", self.0)
+    }
+}
+
+#[cfg(windows)]
+impl std::error::Error for NoTray {}
