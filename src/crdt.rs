@@ -239,6 +239,7 @@ pub fn write_atomic_then<T>(
         f.as_file().sync_all().map_err(err)?; // what `last` added
     }
     f.persist(p).map_err(|e| err(e.error))?;
+    #[cfg(unix)] // Windows cannot open a folder as a file, so it cannot sync one
     fs::File::open(dir)
         .and_then(|d| d.sync_all())
         .map_err(err)?; // the rename itself, durable too
