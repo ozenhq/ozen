@@ -12,8 +12,6 @@ pub(crate) fn prepare(_built: &str, _bin: &str) -> bool {
     unsupported("the location helper")
 }
 
-pub(crate) fn drop_script_envs() {}
-
 /// Windows runs the recorder built by `cargo build --release` (no copy to make, unlike macOS's app bundle).
 pub(crate) fn prepare_rec() -> bool {
     if cfg!(windows) {

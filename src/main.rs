@@ -48,10 +48,14 @@ mod train;
 mod transcribe;
 mod transcribe_io;
 mod voices;
+#[cfg(not(target_os = "macos"))]
+mod web;
 mod weights;
 mod whisper;
 
-use app_bundle::{build_app, drop_script_envs, prepare, prepare_rec};
+#[cfg(target_os = "macos")]
+use app_bundle::drop_script_envs;
+use app_bundle::{build_app, prepare, prepare_rec};
 use procs::{Signal, ours, running, signal};
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -127,7 +131,8 @@ pause, stop and mic work there.
                 live-sync keeps it current every 15s until the meeting ends. --open also starts that agent there
   open DIR claude|hermes|finder
                 start that agent (or Finder) in a folder written by gather or live
-  app           build Ozen.app into ~/Applications (open it from Spotlight/Launchpad)
+  app           macOS: build Ozen.app into ~/Applications (open it from Spotlight/Launchpad).
+                Windows and Linux: serve the panel on 127.0.0.1 (a tray icon on Windows); one per folder
   bar           build if needed and open Ozen.app (its buttons call this binary)
   dmg APP OUT   pack APP (a built Ozen.app) into the release DMG at OUT
   mcp           MCP server on stdio: agents read and edit meetings, lines, speakers, places and vocab";
@@ -383,7 +388,7 @@ fn main() {
     let app = format!("{}/Applications/Ozen.app", home());
     let name = std::env::args().nth(1).unwrap_or_default();
     // these need macOS's menu bar, screen or app bundle tools: off macOS they stop here (mic also works on Windows)
-    let macos_only = ["app", "bar", "dmg", "look", "open"];
+    let macos_only = ["bar", "dmg", "look", "open"];
     if !cfg!(target_os = "macos")
         && (macos_only.contains(&name.as_str()) || (name == "mic" && !cfg!(windows)))
     {
@@ -896,6 +901,7 @@ fn main() {
                 .unwrap_or(40),
         ),
         "mcp" => mcp::serve(),
+        #[cfg(target_os = "macos")]
         "app" => {
             if !build_app(&app) {
                 exit(1);
@@ -903,6 +909,8 @@ fn main() {
             println!("installed {app}");
             drop_script_envs();
         }
+        #[cfg(not(target_os = "macos"))]
+        "app" => web::run(),
         #[cfg(target_os = "macos")]
         "dmg" => {
             let a: Vec<String> = std::env::args().skip(2).collect();

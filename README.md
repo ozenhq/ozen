@@ -172,8 +172,9 @@ Requires macOS 15+ on Apple Silicon, Xcode command line tools, [Rust](https://ru
 Linux and Windows build the CLI and run its tests (`cargo nextest run`). Windows also records (`start`, `resume`,
 `record`, `pause`, `stop`, `mic`), with `rec.exe` built by `cargo build --release`. It captures your microphone, the
 meeting app's own audio (where Windows allows it) and the rest of the computer's audio. These are macOS only: the menu
-bar app (`app`, `bar`, `dmg`, `open`) and its record mode, `look`, location, `priority low`, `play`, spoken eval cases,
-sync keys (Keychain) and pairing. The low-disk warning is off on Windows.
+bar app (`bar`, `dmg`, `open`) and its record mode, `look`, location, `priority low`, `play`, spoken eval cases,
+sync keys (Keychain) and pairing. The low-disk warning is off on Windows. On Windows and Linux, `app` serves the
+[panel](#windows-and-linux-panel) instead.
 
 ```sh
 git clone https://github.com/ozenhq/ozen ~/ozen
@@ -203,6 +204,18 @@ only when you first locate a place; without it, places never match and recording
 with a local self-signed certificate (created once in `~/Library/Keychains/ozen-signing.keychain-db`), so the
 permissions survive rebuilds. The Whisper and ECAPA models download on first use. The MossFormer2 separator (~640MB) downloads in the
 background on the first start; until it's ready, people talking at once stay merged in one line.
+
+## Windows and Linux panel
+
+On Windows and Linux, `ozen app` serves a panel on `127.0.0.1` and prints its address, with the token after `#`.
+Open that address in a browser. On Windows it also opens the browser and adds a tray icon (Start, Pause, Stop,
+Open panel, Quit; Quit stops recording). The panel shows the status, warnings, the transcript (read only) and the
+speech model, and it can set a speech server. One `ozen app` runs per folder. Each run makes a new token; requests
+without it, or from another host or origin, are refused.
+
+Not on Windows or Linux yet: recording on Windows ([issue 258](https://github.com/ozenhq/ozen/issues/258)), so
+Start and Resume show a message; tagging, fixing, the timeline and meetings; an installer or Start menu entry.
+The tray and the browser opening are only compiled on Windows (in CI), not yet run on a real Windows machine.
 
 ## Sync
 
@@ -245,7 +258,7 @@ LAN-only Mac's code makes the new one LAN-only too.
 | `target/release/ozen open DIR claude\|hermes\|finder` | Start that agent (or Finder) in a folder written by `gather` or `live` |
 | `target/release/ozen ignore <line-id>...` | Tag lines as a voice to ignore (what **Ignore all** in the panel does). Retrains |
 | `target/release/ozen mcp` | MCP server on stdio for agents (see [What it does](#what-it-does)) |
-| `target/release/ozen app` | Build and install `~/Applications/Ozen.app` |
+| `target/release/ozen app` | macOS: build and install `~/Applications/Ozen.app`. Windows and Linux: serve the [panel](#windows-and-linux-panel) |
 | `target/release/ozen bar` | Build if needed and open Ozen.app |
 | `target/release/ozen look [N]` | Screenshot to `screen-small.png` and print the last N transcript lines (tagged speakers, fixed text). Use it to answer "what's on screen / what was just said" |
 | `target/release/ozen play <line-id>` / `play stop` | Play a line's audio in the background (stopping the one playing), to hear who said it before tagging |
