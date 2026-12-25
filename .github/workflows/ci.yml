@@ -1,16 +1,19 @@
 name: ci
-# main once a day, plus manual runs (workflow_dispatch, any branch). Not on pull requests: their macOS runs (10x rate)
-# hit this private repo's Actions limit. The daily run catches what lands on main, one run however many merges land.
+# main once a day, plus manual runs (workflow_dispatch, any branch). Pull requests run only the Linux job (linux): the
+# macOS runs (10x rate) hit this private repo's Actions limit. The daily run catches what lands on main, one run however
+# many merges land.
 on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
+  pull_request:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   changed:
     # Linux, billed 1x: lets the daily run skip the macOS job when main has not moved since yesterday.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.c.outputs.run }}
@@ -30,6 +33,7 @@ jobs:
   advisories:
     # Security advisories against any crate in the build (deny.toml); Linux, seconds. Not gated on `changed`:
     # advisories come out while main stands still.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,3 +74,25 @@ jobs:
           key: ${{ runner.os }}-linecheck-1.2.1
       - run: scripts/test-gate.sh run install-linecheck sh -c 'command -v linecheck || cargo install linecheck --version 1.2.1 --locked'
       - run: scripts/test-gate.sh run linecheck linecheck .
+  linux:
+    # The build and every test that runs on Linux, on pull requests and by hand. Not on the daily run: the macOS job
+    # covers main there.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
+      - run: scripts/test-gate.sh run ffmpeg sh -c 'sudo apt-get update && sudo apt-get install -y ffmpeg'
+      - run: scripts/test-gate.sh
+  windows:
+    # The build and every test on Windows, on pull requests and by hand. Not on the daily run: the macOS job covers main.
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
+      - run: choco install ffmpeg --yes --no-progress
+      - run: cargo check --all-targets
+      - run: cargo nextest run

@@ -159,6 +159,8 @@ Output is `transcript.txt`:
 ## Setup
 
 Requires macOS 15+ on Apple Silicon, Xcode command line tools, [Rust](https://rustup.rs) (`cargo`) and `ffmpeg`.
+Linux and Windows build the CLI and run its tests (`cargo nextest run`). The recorder, the menu bar app, the
+Keychain and the pairing clipboard are macOS only.
 
 ```sh
 git clone https://github.com/ozenhq/ozen ~/ozen
