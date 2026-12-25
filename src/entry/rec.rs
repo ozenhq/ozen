@@ -1,12 +1,12 @@
 //! The recorder's crate root (the `rec` target in Cargo.toml). On macOS the recorder is bin/rec/main.rs and on
-//! Windows bin/rec/windows.rs, both loaded here as the module `app`. Elsewhere it says so, but its tests still build
+//! Windows bin/rec/windows/main.rs, both loaded here as the module `app`. Elsewhere it says so, but its tests still build
 //! the chunk writer and the cutter.
 #[cfg(target_os = "macos")]
 #[path = "../bin/rec/main.rs"]
 mod app;
 
 #[cfg(windows)]
-#[path = "../bin/rec/windows.rs"]
+#[path = "../bin/rec/windows/main.rs"]
 mod app;
 
 #[cfg(all(test, not(any(target_os = "macos", windows))))]

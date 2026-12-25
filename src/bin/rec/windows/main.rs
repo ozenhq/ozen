@@ -2,15 +2,17 @@
 //! call = the meeting app's audio, local = all other computer audio, mic = the microphone. Each source has a thread
 //! that writes what it gets and fills silence while it gets nothing, so every chunk keeps its time.
 #[allow(dead_code)] // the macOS recorder uses the rest
+#[path = "../chunks.rs"]
 mod chunks;
+#[path = "../cut.rs"]
 mod cut;
 mod devices;
 #[allow(dead_code)] // the recorder reports only its own errors
-#[path = "../../error.rs"]
+#[path = "../../../error.rs"]
 mod error;
-#[path = "../../meeting_apps.rs"]
+#[path = "../../../meeting_apps.rs"]
 mod meeting_apps;
-#[path = "../../mic.rs"]
+#[path = "../../../mic.rs"]
 mod mic;
 mod stream;
 
@@ -87,7 +89,11 @@ fn build(
     println!("starting capture: {why}");
     // probed at each build: one failed probe must not merge call and computer audio for the whole run
     let separable = separable();
-    flag(NOT_SEPARATED_FLAG, (!separable).then_some(""));
+    // only with a meeting is there a call to keep apart from the rest
+    flag(
+        NOT_SEPARATED_FLAG,
+        (!separable && meeting.is_some()).then_some(""),
+    );
     *run = Some(Run::start(rec, sources(meeting, separable, mic)));
     println!("recording to {}", out.display());
     Built {
