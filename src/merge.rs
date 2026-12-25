@@ -12,11 +12,10 @@ pub const FIXES: &str = "fixes.json";
 pub const LINES: &str = "lines.jsonl";
 
 /// `ozen merge DIR`: merge another ozen folder's synced data into this one (src/crdt.rs lists what's
-/// synced), then relearn and retrain from the result like after any fix or tag.
+/// synced), then relearn from the result like after any fix; `cli` then retrains.
 pub fn merge_from(dir: &str) -> Result<String, String> {
     let out = merge_files(dir)?;
     crate::fixes::relearn()?;
-    crate::retrain();
     Ok(out)
 }
 
@@ -247,11 +246,15 @@ fn merge_lines(theirs: &[Row]) -> Result<(bool, usize), String> {
     Ok((changed, lines.len()))
 }
 
-/// `ozen merge DIR` (DIR relative to where it was called from): prints the result, or exits 1.
+/// `ozen merge DIR` (DIR relative to where it was called from): prints the result and retrains, or exits 1
+/// (a failed retrain exits with its own code).
 pub fn cli(cwd: &std::path::Path, usage: &str) {
     let out = std::env::args().nth(2).ok_or(usage.to_string());
     match out.and_then(|d| merge_from(&cwd.join(d).to_string_lossy())) {
-        Ok(s) => println!("{s}"),
+        Ok(s) => {
+            println!("{s}");
+            crate::retrain_or_exit();
+        }
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(1);

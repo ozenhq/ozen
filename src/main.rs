@@ -24,6 +24,7 @@ mod overlap;
 mod panel;
 mod places;
 mod procs;
+mod retrain_error;
 mod separate;
 mod sync;
 mod tag_menu;
@@ -38,6 +39,7 @@ mod whisper;
 
 use app_bundle::{build_app, drop_script_envs, prepare, prepare_rec};
 use procs::{Signal, ours, running, signal};
+use retrain_error::RetrainError;
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -302,15 +304,27 @@ fn start_processing() {
 
 /// Rebuild the people's voiceprints and labels; then add the voices to ignore on top, even if training failed.
 /// One retrain at a time per checkout (sync's and a tag's would overwrite each other's labels); one
-/// asked for while another runs is run by that one right after, on fresh inputs.
-fn retrain() {
-    let mut trained = true;
+/// asked for while another runs is run by that one right after, on fresh inputs. So a caller that finds
+/// one running gets `Ok` at once: the holder runs it again and reports any failure.
+fn retrain() -> Result<(), RetrainError> {
+    let mut failed = None;
     one_at_a_time::run(RT_LOCK, RT_AGAIN, || {
-        trained &= std::panic::catch_unwind(|| train::retrain(true)).is_ok();
-        ignore::apply();
+        // (the panic hook has already printed the cause)
+        if std::panic::catch_unwind(|| train::retrain(true)).is_err() {
+            failed.get_or_insert(RetrainError::Train);
+        }
+        if std::panic::catch_unwind(ignore::apply).is_err() {
+            failed.get_or_insert(RetrainError::Ignore);
+        }
     });
-    if !trained {
-        exit(1);
+    failed.map_or(Ok(()), Err)
+}
+
+/// `retrain`, for a command: a failure prints what to do and exits with the error's code.
+fn retrain_or_exit() {
+    if let Err(e) = retrain() {
+        eprintln!("{e}");
+        exit(e.code());
     }
 }
 
@@ -692,7 +706,7 @@ fn main() {
                 exit(2);
             };
             ignore::tag(&[id], &std::env::args().nth(3).unwrap_or_default());
-            retrain();
+            retrain_or_exit();
         }
         // Rewrites context/live/ every 15s until no line has arrived for 10 minutes: the meeting is over.
         "live-sync" => {
@@ -719,9 +733,9 @@ fn main() {
                 exit(2);
             }
             ignore::tag(&ids, &ignore::fresh(&crdt::read_map("tags.json")));
-            retrain();
+            retrain_or_exit();
         }
-        "retrain" => retrain(),
+        "retrain" => retrain_or_exit(),
         "merge" => merge::cli(&cwd, USAGE),
         "sync" => sync::cli(),
         // The meeting app using the microphone now: {"app": "Zoom"} or {"app": null}. Meetings mode polls it.
@@ -741,7 +755,7 @@ fn main() {
                     exit(2);
                 }
             }
-            retrain();
+            retrain_or_exit();
         }
         "rename" | "forget" => {
             let from = std::env::args().nth(2).unwrap_or_default();
@@ -769,7 +783,7 @@ fn main() {
                     exit(1);
                 }
             }
-            retrain();
+            retrain_or_exit();
         }
         "transcribe" => {
             // One transcriber per checkout, whoever starts it (start, process, the app's status poll): a second one
