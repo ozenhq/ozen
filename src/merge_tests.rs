@@ -129,5 +129,9 @@ fn no_temp_file_survives_a_merge() {
     let (x, y) = (a(), b());
     merge(x.path(), y.path()).unwrap();
     let names: Vec<String> = snapshot(x.path()).into_iter().map(|(n, _)| n).collect();
-    assert_eq!(names, [FIXES, LINES, places::FILE, TAGS, VOCAB]);
+    let mut want = vec![FIXES, LINES, places::FILE, TAGS, VOCAB];
+    if cfg!(not(unix)) {
+        want.insert(2, "lines.jsonl.lock"); // the lock file beside lines.jsonl (src/lines_lock.rs)
+    }
+    assert_eq!(names, want);
 }
