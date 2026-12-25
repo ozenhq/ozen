@@ -15,6 +15,7 @@ Sources: [what ozen does](../README.md#what-it-does), [`src/ecapa.rs`](../src/ec
 ## Where it's kept
 
 - **On the user's own Mac.** There's no ozen account, and no ozen server keeps recordings or transcripts.
+- **A speech server the user chooses.** By default the Mac turns sound into text itself. If the user points ozen at a speech-to-text server, each piece of sound goes to that server, under its terms.
 - **Sound is mostly deleted.** Sound is recorded in 15-second pieces, and each piece is deleted once it's written down. ozen keeps:
   - the newest 20 pieces of call and microphone sound (at most the last 5 minutes) and of the Mac's other sound, so the user can check the transcription;
   - the piece behind any line the user corrected, to teach the transcriber.

@@ -19,8 +19,8 @@ pub fn info_plist(version: &str) -> String {
   <key>CFBundleShortVersionString</key><string>{version}</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Ozen transcribes what you say in meetings, on this Mac only.</string>
-  <key>NSAudioCaptureUsageDescription</key><string>Ozen transcribes the meeting audio, on this Mac only.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Ozen transcribes what you say in meetings, on this Mac unless you set a speech server.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Ozen transcribes the meeting audio, on this Mac unless you set a speech server.</string>
   <key>NSLocationUsageDescription</key><string>Ozen starts or stops recording when you arrive at places you set, like Home or Work.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Ozen syncs your meetings directly with your other Macs on this network; nothing goes through a server.</string>
   <key>NSBonjourServices</key><array><string>{BONJOUR}</string></array>

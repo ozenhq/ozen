@@ -3,7 +3,8 @@
 Local meeting copilot for macOS (אוזן, "ear"). While you're in a Zoom / Meet / Teams call, ozen
 listens and transcribes the call, knows who is speaking, and lets an assistant (Claude Code in a
 terminal) see your screen and answer questions about the meeting as it happens.
-Everything runs on your Mac: no bot joins the meeting and no audio leaves the machine.
+Everything runs on your Mac by default: no bot joins the meeting and no audio leaves the machine. Only a speech
+server you set (see the speech model below) receives audio.
 
 ## What it does
 
@@ -109,6 +110,15 @@ Everything runs on your Mac: no bot joins the meeting and no audio leaves the ma
   run on the GPU in Rust by `src/fast.rs`) hears Hebrew and English in one pass, but writes no punctuation or capital
   letters. *My voice* is Fast with a text part tuned on your own recordings: put that file, or a link to it, at
   `models/fast/mine.safetensors`. If a model doesn't load, the panel says why and the current one keeps working.
+  **Speech server** runs the transcription on another server: `ozen model <url> [name]` (`https://` or `http://`) with
+  any server that has an OpenAI-compatible `/audio/transcriptions` API (whisper.cpp, faster-whisper, vLLM, a hosted
+  API); `name` is its model. **Each clip's audio goes to that server.** Use one you trust. `ozen model server` switches
+  back to the saved one, and `ozen model whisper` (or any local model) switches away. An API key goes in `OZEN_STT_KEY`;
+  ozen never writes it to a file, and it is sent only over `https://` or to `localhost`. An app started from Finder
+  does not see your shell's variables: run `launchctl setenv OZEN_STT_KEY <key>`, then restart ozen. While the server
+  is down, answers with an error or answers without text, ozen keeps the chunks and retries every 10 seconds;
+  `ozen health` says so. `ozen process` waits until the server or the choice changes. `ozen stop` still ends after its
+  drain limit, and the chunks wait in `chunks/`.
 - **Timeline view.** Switch the panel to **Timeline** for the latest meeting (10 minutes of silence ends one, as in
   **Meetings**): when it ran and how long, then one lane per speaker with their talk time, share of the talk and a
   bar comparing it to whoever talked most. Unnamed voices that spoke under a minute, and lines nobody is sure of,
@@ -284,6 +294,7 @@ This records and transcribes other people. Tell participants, and follow your lo
 [If ozen recorded you](docs/privacy.md) explains it for them, in plain words; link it in your meeting invites.
 Voiceprints are biometric data: keep the registry private and enroll only people who agreed.
 With [sync](#sync), everything that leaves a Mac is encrypted for your other Macs only, and the relay keeps nothing.
+With a speech server set (`ozen model <url>`), the audio of each clip goes to that server; the default keeps it on the Mac.
 `places.json` holds where you live and work. It stays on the Mac and is gitignored; don't copy it into shared
 folders. Your location is never sent anywhere, but viewing the Places map fetches tiles for that area from
 OpenStreetMap's servers.
