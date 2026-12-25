@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime};
 
 const VERSION: u8 = 1;
 /// The marker clipboard managers honor to leave an item out of their history (nspasteboard.org).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the pasteboard is macOS only
 pub const CONCEALED: &str = "org.nspasteboard.ConcealedType";
 /// How long the code stays on the clipboard.
 pub const CLEAR_AFTER: Duration = Duration::from_secs(120);

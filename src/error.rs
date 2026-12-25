@@ -42,6 +42,7 @@ impl fmt::Display for StopFailed {
 impl std::error::Error for StopFailed {}
 
 /// The Windows recorder is built with the rest of the crate; `cargo build --release` builds it.
+#[cfg_attr(target_os = "macos", allow(dead_code))] // only the non-macOS app_bundle reports it
 #[derive(Debug)]
 pub struct RecNotBuilt;
 
