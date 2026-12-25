@@ -2,7 +2,7 @@
 //! A background thread polls the CLI. The loop on the main thread applies the latest state on a timer, because
 //! the menu items belong to that thread. Commands run on their own threads, never on the loop.
 use super::{ozen_run, read};
-use crate::error::NoTray;
+use crate::error::{self, NoTray};
 use crate::panel;
 use serde_json::Value;
 use std::io;
@@ -16,7 +16,8 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MSG, SW_SHOWNORMAL, SetTimer, TranslateMessage, WM_TIMER,
+    DispatchMessageW, GetMessageW, MB_ICONWARNING, MSG, MessageBoxW, SW_SHOWNORMAL, SetTimer,
+    TranslateMessage, WM_TIMER,
 };
 
 const ICON: u32 = 32; // pixels, square
@@ -53,7 +54,10 @@ impl View {
 
     fn state(&self) -> &'static str {
         match (self.kind(), self.status.as_str()) {
-            (Kind::Warning, _) => "Needs attention",
+            (Kind::Warning, "recording") => "Recording, needs attention",
+            (Kind::Warning, "paused") => "Paused, needs attention",
+            (Kind::Warning, "processing") => "Processing, needs attention",
+            (Kind::Warning, _) => "Needs attention: open the panel",
             (_, "recording") => "Recording",
             (_, "paused") => "Paused",
             (_, "processing") => "Processing",
@@ -103,11 +107,23 @@ fn icon(kind: Kind) -> Icon {
     Icon::from_rgba(rgba, ICON, ICON).expect("a square RGBA icon")
 }
 
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(once(0)).collect()
+}
+
+/// A failure the person must see: the tray has no other place for a message.
+fn alert(text: &str) {
+    eprintln!("ozen app: {text}");
+    let (text, title) = (wide(text), wide("Ozen"));
+    // SAFETY: both strings are NUL terminated and live through the call
+    unsafe { MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONWARNING) };
+}
+
 /// Opens `url` in the default browser. ShellExecuteW starts it directly: no cmd.exe, no shell.
 pub fn open(url: &str) {
-    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(once(0)).collect() };
     let (verb, file) = (wide("open"), wide(url));
-    unsafe {
+    // SAFETY: both strings are NUL terminated and live through the call
+    let done = unsafe {
         ShellExecuteW(
             null_mut(),
             verb.as_ptr(),
@@ -117,22 +133,54 @@ pub fn open(url: &str) {
             SW_SHOWNORMAL,
         )
     };
+    // 32 or less is ShellExecuteW's way to say it failed
+    if done as usize <= 32 {
+        let url = url.to_string();
+        thread::spawn(move || {
+            alert(&format!(
+                "Ozen could not open your browser. Open this address yourself: {url}"
+            ));
+        });
+    }
 }
 
-/// The CLI's state, read on the poll thread.
-fn view() -> io::Result<View> {
-    let status = read(&["status"])?;
-    Ok(View {
-        warning: !read(&["health"])?.is_empty(),
+/// The CLI's state, read on the poll thread. A failed read shows as needing attention, never as the old state.
+fn view() -> View {
+    let read_both = || -> io::Result<(String, bool)> {
+        Ok((read(&["status"])?, !read(&["health"])?.is_empty()))
+    };
+    let (status, warning) = read_both().unwrap_or_else(|e| {
+        eprintln!("ozen app: {e}");
+        (String::new(), true)
+    });
+    View {
         controls: panel::controls_json(&status, false),
         status,
-    })
+        warning,
+    }
+}
+
+/// Runs one command and tells the person when it fails.
+fn run_command(name: &str) -> bool {
+    match ozen_run(&[name]) {
+        Ok(out) if out.ok => true,
+        Ok(out) => {
+            eprintln!("ozen app: ozen {name}: {}", out.message());
+            alert(&error::App::Command(name.to_string()).to_string());
+            false
+        }
+        Err(e) => {
+            eprintln!("ozen app: ozen {name}: {e}");
+            alert(&error::App::Command(name.to_string()).to_string());
+            false
+        }
+    }
 }
 
 /// Runs one command off the loop; the poll shows the result.
-fn background(args: &'static [&'static str]) {
+fn background(name: &'static str) {
     thread::spawn(move || {
-        let _ = ozen_run(args);
+        run_command(name);
     });
 }
 
@@ -169,16 +217,23 @@ impl Tray {
 
     fn act(&mut self, id: &str) {
         match id {
-            "start" => background(&["start"]),
-            "pause" => background(&["pause"]),
-            "stop" => background(&["stop"]),
+            "start" => background("start"),
+            "pause" => background("pause"),
+            "stop" => background("stop"),
             "open" => open(&self.url),
-            "quit" if self.quitting.is_none() => {
+            "quit"
+                if self
+                    .quitting
+                    .as_ref()
+                    .is_none_or(|q| Arc::strong_count(q) == 1) =>
+            {
                 let done = Arc::new(AtomicBool::new(false));
                 let flag = done.clone();
                 thread::spawn(move || {
-                    let _ = ozen_run(&["stop"]);
-                    flag.store(true, Ordering::SeqCst);
+                    // a failed stop keeps the tray: recording may still run
+                    if run_command("stop") {
+                        flag.store(true, Ordering::SeqCst);
+                    }
                 });
                 self.quitting = Some(done);
             }
@@ -188,8 +243,12 @@ impl Tray {
 
     fn apply(&self, v: &View) {
         let state = v.state();
-        let _ = self.icon.set_icon(Some(icon(v.kind())));
-        let _ = self.icon.set_tooltip(Some(format!("Ozen: {state}")));
+        if let Err(e) = self.icon.set_icon(Some(icon(v.kind()))) {
+            eprintln!("ozen app: tray icon: {e}");
+        }
+        if let Err(e) = self.icon.set_tooltip(Some(format!("Ozen: {state}"))) {
+            eprintln!("ozen app: tray tooltip: {e}");
+        }
         self.status.set_text(state);
         self.start
             .set_text(v.controls["start"]["title"].as_str().unwrap_or("Start"));
@@ -229,9 +288,8 @@ pub fn run(url: &str) -> Result<(), NoTray> {
     let poller = latest.clone();
     thread::spawn(move || {
         loop {
-            if let Ok(v) = view()
-                && let Ok(mut slot) = poller.lock()
-            {
+            let v = view();
+            if let Ok(mut slot) = poller.lock() {
                 *slot = Some(v);
             }
             thread::sleep(Duration::from_secs(2));

@@ -113,20 +113,59 @@ impl From<BadServer> for String {
     }
 }
 
-/// A second `ozen app` in the same folder: the first one holds `.app.lock`.
+/// What `ozen app` says when something fails: to the terminal, the panel (as the reply body) and the tray.
 #[cfg(not(target_os = "macos"))]
 #[derive(Debug)]
-pub struct AppRunning;
+pub enum App {
+    /// A second `ozen app` in the same folder: the first one holds `.app.lock`.
+    Running,
+    Lock(std::io::Error),
+    Listen(std::io::Error),
+    Forbidden,
+    Unauthorized,
+    NotFound,
+    BadModel,
+    ModelName,
+    /// The named `ozen` command could not run or did not succeed. The cause goes to the terminal.
+    Command(String),
+}
 
 #[cfg(not(target_os = "macos"))]
-impl fmt::Display for AppRunning {
+impl fmt::Display for App {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ozen app is already running in this folder: use its panel, or stop it first")
+        match self {
+            Self::Running => f.write_str(
+                "ozen app is already running in this folder: use its panel, or stop it first",
+            ),
+            Self::Lock(e) => write!(
+                f,
+                "ozen app could not start: .app.lock: {e}. Check that you can write in the ozen folder"
+            ),
+            Self::Listen(e) => write!(
+                f,
+                "ozen app could not start: it cannot listen on 127.0.0.1: {e}. Check your firewall"
+            ),
+            Self::Forbidden => {
+                f.write_str("Ozen refused this address: open the exact URL that `ozen app` printed")
+            }
+            Self::Unauthorized => f.write_str(
+                "This page is from another run of Ozen: open the URL that `ozen app` printed last",
+            ),
+            Self::NotFound => f.write_str("Ozen has no such page"),
+            Self::BadModel => f.write_str(
+                "Ozen did not understand that model choice: pick a listed model, or an http(s) URL",
+            ),
+            Self::ModelName => f.write_str("the model name must be one word"),
+            Self::Command(name) => write!(
+                f,
+                "`ozen {name}` did not work. The window where `ozen app` runs has the details"
+            ),
+        }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-impl std::error::Error for AppRunning {}
+impl std::error::Error for App {}
 
 /// The Windows tray icon could not be made. The panel still runs at its URL.
 #[cfg(windows)]
