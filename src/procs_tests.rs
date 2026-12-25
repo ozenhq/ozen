@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(unix)] // these start `sleep`, which Windows lacks
 #[test]
 fn keeps_only_processes_in_this_checkout() {
     let tmp = std::env::temp_dir().canonicalize().unwrap();
@@ -25,6 +26,7 @@ fn keeps_only_processes_in_this_checkout() {
     let _ = (fs::remove_dir(&here), fs::remove_dir(&other));
 }
 
+#[cfg(unix)] // as above
 #[test]
 fn signal_reaches_only_ours() {
     let tmp = std::env::temp_dir().canonicalize().unwrap();

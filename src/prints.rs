@@ -5,10 +5,10 @@
 //! transcriber and notes append; every rewrite swaps in a new file, `crdt::write_atomic`, mcp `rewrite`), so
 //! only what was appended since is parsed and added. Another file (new inode), or a cache that doesn't read
 //! back whole, is rebuilt from the full file. The cache is derived data: losing it costs one full parse.
+use crate::platform::{file_id, mtime};
 use serde_json::Value;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 const LINES: &str = "lines.jsonl";
@@ -133,7 +133,7 @@ fn read() -> Vec<Print> {
         return vec![];
     };
     if let Some((ino, offset, mut prints, end)) = load()
-        && ino == m.ino()
+        && file_id(&m) == Some(ino)
         && offset <= m.len()
     {
         let mut tail = vec![];
@@ -156,7 +156,7 @@ fn read() -> Vec<Print> {
     }
     let whole = text.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
     let mut prints = parse(&text[..whole]);
-    let _ = rebuild(m.ino(), whole as u64, &prints);
+    let _ = rebuild(file_id(&m).unwrap_or(0), whole as u64, &prints); // no identity: the next read rebuilds
     prints.extend(parse(&text[whole..])); // a last line without its newline still counts now
     prints
 }
@@ -164,11 +164,12 @@ fn read() -> Vec<Print> {
 /// Every line with a voiceprint, in file order: from the cache (`read`), and once per process while the
 /// file is unchanged, since one `ozen retrain` trains and then matches ignored voices on the same lines.
 pub(crate) fn prints() -> Arc<Vec<Print>> {
-    type Stamp = Option<(u64, i64, i64, u64)>;
+    type Stamp = Option<(u64, i64, i64, Option<u64>)>;
     static LAST: Mutex<Option<(Stamp, Arc<Vec<Print>>)>> = Mutex::new(None);
-    let stamp: Stamp = fs::metadata(LINES)
-        .ok()
-        .map(|m| (m.len(), m.mtime(), m.mtime_nsec(), m.ino()));
+    let stamp: Stamp = fs::metadata(LINES).ok().map(|m| {
+        let (s, ns) = mtime(&m);
+        (m.len(), s, ns, file_id(&m))
+    });
     let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((s, p)) = last.as_ref()
         && *s == stamp

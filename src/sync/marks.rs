@@ -6,15 +6,15 @@
 //! clean" check, a file modified less than `RACY` before the cache was built isn't trusted: two writes
 //! of the same size within one timestamp tick would look unchanged.
 use std::collections::BTreeMap;
-use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::protocol::{Id, Mark};
+use crate::platform::{file_id, mtime};
 
 const RACY: Duration = Duration::from_secs(1);
 
-/// (size, modified s, modified ns, inode) of each file the synced data is read from.
-pub(super) type Stamp = Vec<Option<(u64, i64, i64, u64)>>;
+/// (size, modified s, modified ns, file identity) of each file the synced data is read from.
+pub(super) type Stamp = Vec<Option<(u64, i64, i64, Option<u64>)>>;
 
 pub(super) fn stamp() -> Stamp {
     crate::crdt::SYNCED
@@ -23,7 +23,8 @@ pub(super) fn stamp() -> Stamp {
         .chain([crate::mcp::VOCAB_TXT]) // read_synced's fallback for a folder from before vocab.json
         .map(|f| {
             let m = std::fs::metadata(f).ok()?;
-            Some((m.len(), m.mtime(), m.mtime_nsec(), m.ino()))
+            let (s, ns) = mtime(&m);
+            Some((m.len(), s, ns, file_id(&m)))
         })
         .collect()
 }

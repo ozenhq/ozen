@@ -1,4 +1,5 @@
 //! A big received batch (a whole history on join) must never stall the transcriber's appends (OFE-54).
+#![cfg(unix)] // the lock follows the file's inode, which only Unix reports
 use super::*;
 use std::io::Write;
 use std::time::{Duration, Instant};

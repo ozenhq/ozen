@@ -89,6 +89,7 @@ fn a_hello_with_nothing_changed_reads_no_file() {
 }
 
 /// CPU time this thread has used so far.
+#[cfg(unix)]
 fn thread_cpu_time() -> Duration {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -100,6 +101,7 @@ fn thread_cpu_time() -> Duration {
     Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hello_on_fifty_thousand_lines_with_nothing_changed_is_fast() {
     let rows: Vec<Value> = (0..50_000)

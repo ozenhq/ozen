@@ -389,7 +389,7 @@ fn checkout_gone(out: &Path) -> bool {
     fs::metadata(out.join(".partial")).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
-fn main() {
+pub(crate) fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "chunks".into()));
     fs::create_dir_all(out.join(".partial")).expect("create chunk dir");
     publish_partials(&out);

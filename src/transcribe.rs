@@ -499,7 +499,7 @@ impl Transcriber {
         )
         .is_some_and(|b| b < 16 << 20)
         {
-            return Err(std::io::Error::from_raw_os_error(28)); // ENOSPC
+            return Err(std::io::Error::from(std::io::ErrorKind::StorageFull));
         }
         let mut fh = OpenOptions::new().create(true).append(true).open(out)?;
         let mut lj = open_lines()?;
@@ -703,7 +703,7 @@ pub fn run(chunks: &Path, out: &Path) -> Result<(), String> {
             let (mut sec, mut wrote, mut error) = (0.0, 0, None);
             match t.chunk(&f, ms, tag, chunks, out) {
                 Ok((s, w)) => (sec, wrote) = (s, w),
-                Err(e) if e.raw_os_error() == Some(28) => {
+                Err(e) if e.kind() == std::io::ErrorKind::StorageFull => {
                     // Disk full: keep the audio and try again once there's room, rather than drop it.
                     if !disk_full {
                         eprintln!(

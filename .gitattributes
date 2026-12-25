@@ -1,0 +1,2 @@
+# LF in every checkout, Windows included: tests read source files, and a CRLF copy breaks them.
+* text=auto eol=lf

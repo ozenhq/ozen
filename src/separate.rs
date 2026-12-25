@@ -73,6 +73,7 @@ struct GroupedConv {
     pad: usize,
 }
 
+#[cfg(target_os = "macos")]
 const GROUPED_CONV_METAL: &str = r"
 #include <metal_stdlib>
 struct P { uint t; uint c; uint m; uint k; uint dil; uint pad; };
@@ -138,6 +139,8 @@ impl candle_core::CustomOp2 for GroupedConv {
         Ok((candle_core::CpuStorage::F32(out), (t, c).into()))
     }
 
+    // Elsewhere candle runs the CPU path: the Metal kernel exists on macOS only.
+    #[cfg(target_os = "macos")]
     fn metal_fwd(
         &self,
         s1: &candle_core::MetalStorage,

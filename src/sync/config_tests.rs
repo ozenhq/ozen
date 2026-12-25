@@ -72,8 +72,18 @@ fn saves_only_a_relay_that_answers() {
     assert!(save(&relay("not a relay"), &saved).is_err());
     assert!(save("ws://relay.example", &saved).is_err());
     assert!(!saved.exists());
-    // a bracketed IPv6 relay is a host
-    let l = std::net::TcpListener::bind("[::1]:0").unwrap();
+    let url = relay("ok");
+    assert_eq!(save(&url, &saved), Ok(url.clone()));
+    assert_eq!(resolve(None, &saved), Ok(Some(url)));
+}
+
+#[test]
+fn a_bracketed_ipv6_relay_is_a_host_when_ipv6_loopback_is_up() {
+    // Hosts with IPv6 disabled cannot bind [::1]; this check runs only where they can.
+    let Ok(l) = std::net::TcpListener::bind("[::1]:0") else {
+        eprintln!("[::1] cannot be bound here: IPv6 loopback check skipped");
+        return;
+    };
     let port = l.local_addr().unwrap().port();
     std::thread::spawn(move || {
         let (mut s, _) = l.accept().unwrap();
@@ -81,9 +91,6 @@ fn saves_only_a_relay_that_answers() {
         let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
     });
     assert!(healthy(&format!("ws://[::1]:{port}")).is_ok());
-    let url = relay("ok");
-    assert_eq!(save(&url, &saved), Ok(url.clone()));
-    assert_eq!(resolve(None, &saved), Ok(Some(url)));
 }
 
 #[test]

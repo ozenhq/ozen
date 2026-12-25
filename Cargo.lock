@@ -2416,6 +2416,7 @@ dependencies = [
  "dispatch2",
  "ds_parser",
  "flate2",
+ "getrandom 0.4.3",
  "hkdf",
  "hmac",
  "hound",

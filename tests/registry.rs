@@ -1,5 +1,6 @@
 //! With sync set up, voiceprints never go to or come from the GitHub voices registry (OFE-44): retraining
 //! runs no git at all, and Macs sharing lines and tags build byte-identical voiceprints from them alone.
+#![cfg(unix)] // the fake git is a `sh` script with mode bits
 use assert_cmd::Command;
 use serde_json::json;
 use std::fs;

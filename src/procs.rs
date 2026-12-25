@@ -33,9 +33,11 @@ fn scan() -> System {
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
+        // Linux lists threads as processes: without this, a thread of ozen itself could match as one of ours
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
-            .with_cwd(UpdateKind::Always),
+            .with_cwd(UpdateKind::Always)
+            .without_tasks(),
     );
     sys
 }
@@ -64,7 +66,10 @@ pub fn signal(sig: Signal, pattern: &str) {
     let sys = scan();
     let re = Regex::new(pattern).expect("process pattern");
     for p in matching(sys.processes(), &re, &here()) {
-        p.kill_with(sig);
+        // Windows can only kill outright: any signal it lacks becomes a kill
+        if !p.kill_with(sig).unwrap_or_else(|| p.kill()) {
+            eprintln!("{}", crate::error::StopFailed(p.pid().as_u32()));
+        }
     }
 }
 

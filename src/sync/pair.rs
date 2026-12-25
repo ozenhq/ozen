@@ -6,11 +6,9 @@
 //! saves the URL.
 use super::config;
 use super::key::{self, Key};
+use super::pasteboard;
 use data_encoding::BASE32_NOPAD;
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
-use objc2_foundation::{NSData, NSString};
 use sha2::{Digest, Sha256};
-use std::os::unix::process::CommandExt;
 use std::time::{Duration, SystemTime};
 
 const VERSION: u8 = 1;
@@ -104,27 +102,6 @@ pub fn join(
     ))
 }
 
-/// Puts `code` on `pb`, marked concealed; returns the pasteboard's change count after.
-pub fn put(pb: &NSPasteboard, code: &str) -> Result<isize, String> {
-    pb.clearContents();
-    let ok = pb.setString_forType(&NSString::from_str(code), unsafe { NSPasteboardTypeString })
-        && pb.setData_forType(Some(&NSData::new()), &NSString::from_str(CONCEALED));
-    if !ok {
-        pb.clearContents();
-        return Err("couldn't copy the pairing code to the clipboard".into());
-    }
-    Ok(pb.changeCount())
-}
-
-/// Clears `pb` if nothing was copied since `count` (so a later copy of the user's own stays).
-pub fn forget(pb: &NSPasteboard, count: isize) -> bool {
-    let same = pb.changeCount() == count;
-    if same {
-        pb.clearContents();
-    }
-    same
-}
-
 /// `ozen sync pair`: the code on the clipboard, cleared by a detached `ozen sync forget-code`.
 pub fn pair() -> Result<String, String> {
     let url = match config::server()? {
@@ -138,16 +115,18 @@ pub fn pair() -> Result<String, String> {
     };
     let k: Key = key::stored()?
         .ok_or_else(|| key::missing("no vault key yet: run `ozen sync init --server URL` first"))?;
-    let count = put(&NSPasteboard::generalPasteboard(), &code(&k, &url))?;
+    let count = pasteboard::put(&code(&k, &url))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    std::process::Command::new(exe)
-        .args(["sync", "forget-code", &count.to_string()])
-        .process_group(0) // outlives a killed terminal or tool's process group
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("can't schedule clearing the clipboard: {e}"))?;
+    // detached: outlives a killed terminal or tool's process group
+    crate::platform::detach(
+        std::process::Command::new(exe)
+            .args(["sync", "forget-code", &count.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null()),
+    )
+    .spawn()
+    .map_err(|e| format!("can't schedule clearing the clipboard: {e}"))?;
     Ok(
         "pairing code copied to the clipboard (cleared in 2 minutes)\n\
         on your other Mac run `ozen sync join` and paste it"
@@ -162,7 +141,7 @@ pub fn forget_later(count: isize) {
     while SystemTime::now() < deadline {
         std::thread::sleep(Duration::from_secs(5));
     }
-    forget(&NSPasteboard::generalPasteboard(), count);
+    pasteboard::forget(count);
 }
 
 /// `ozen sync join [--force]`: reads the code without echoing it.

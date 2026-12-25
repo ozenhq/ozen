@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 #[test]
 fn drops_only_idle_script_envs() {
     let ps = "/u/.cache/uv/environments-v2/transcribe-1b646a70201e1ec6/bin/python3 transcribe.py chunks\n";
@@ -33,6 +34,7 @@ fn rotates_only_a_log_past_one_mib() {
         std::fs::metadata("start.log.1").unwrap().len(),
         (1 << 20) + 1
     );
+    std::env::set_current_dir(std::env::temp_dir()).unwrap(); // Windows keeps the current folder in use
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

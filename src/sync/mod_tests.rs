@@ -60,6 +60,7 @@ impl Drop for Back {
 
 /// `init` notes the vault in `.sync-vault`; once the key is gone from the Keychain, `init` refuses a
 /// new one and says how to rejoin, and the other commands say so too (OFE-77).
+#[cfg(target_os = "macos")]
 #[test]
 fn init_remembers_the_vault_and_refuses_a_new_key_once_it_is_lost() {
     let _kc = key::tests::throwaway();

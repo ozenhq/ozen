@@ -12,6 +12,7 @@ pub mod marks;
 pub mod off;
 pub mod pair;
 pub mod parts;
+pub mod pasteboard;
 pub mod preview;
 pub mod progress;
 pub mod protocol;

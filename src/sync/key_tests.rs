@@ -3,6 +3,7 @@ use std::cell::RefCell;
 
 /// A throwaway keychain for this test process, unlocked; every Keychain call in tests goes there
 /// (`test_keychain`). Gone, file and all, when dropped.
+#[cfg(target_os = "macos")]
 pub(crate) fn throwaway() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("test.keychain-db");
@@ -15,6 +16,7 @@ pub(crate) fn throwaway() -> tempfile::TempDir {
     d
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn tests_never_fall_back_to_the_login_keychain() {
     // SAFETY: as in `throwaway`
@@ -24,6 +26,7 @@ fn tests_never_fall_back_to_the_login_keychain() {
     assert!(store(&key(BYTES)).is_err() && forget().is_err() && keychain(None).is_err());
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn the_keychain_key_is_made_once_kept_and_forgotten() {
     let _kc = throwaway();
@@ -236,6 +239,7 @@ fn init_remembers_the_vault_so_a_lost_key_is_noticed() {
 
 /// On a (throwaway) Keychain: a key deleted there while the vault is remembered stays gone; init
 /// errors and puts no new key in (OFE-77).
+#[cfg(target_os = "macos")]
 #[test]
 fn a_deleted_keychain_key_is_not_replaced() {
     let _kc = throwaway();
@@ -248,6 +252,7 @@ fn a_deleted_keychain_key_is_not_replaced() {
 
 /// OFE-64: the key is stored in a file-based keychain (the login one; here a throwaway), where an
 /// iCloud-synchronizable item can't even exist.
+#[cfg(target_os = "macos")]
 #[test]
 fn the_stored_key_can_never_be_an_icloud_keychain_item() {
     use security_framework::item::{ItemClass, ItemSearchOptions};

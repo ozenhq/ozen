@@ -111,7 +111,7 @@ fn watch(file: &str) {
     }
 }
 
-fn main() {
+pub(crate) fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args
         .iter()

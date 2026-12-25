@@ -2,11 +2,10 @@
 //! relay (ozenhq/sync src/auth) and the encryption derive from it.
 use data_encoding::HEXLOWER;
 use hkdf::Hkdf;
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 use security_framework::os::macos::keychain::SecKeychain;
-#[cfg(not(test))]
+#[cfg(all(not(test), target_os = "macos"))]
 use security_framework::passwords::{get_generic_password, set_generic_password};
-use security_framework::random::SecRandom;
 use sha2::{Digest, Sha256};
 
 /// The vault key is a generic password in the login Keychain: a file-based keychain, which iCloud
@@ -120,9 +119,7 @@ pub fn load_or_create(
 /// A new random key.
 pub fn random() -> Result<Key, String> {
     let mut k = key([0; 32]);
-    SecRandom::default()
-        .copy_bytes(&mut k[..])
-        .map_err(|e| format!("random key: {e}"))?;
+    getrandom::fill(&mut k[..]).map_err(|e| format!("random key: {e}"))?;
     Ok(k)
 }
 
@@ -158,7 +155,7 @@ fn key_file() -> Option<std::ffi::OsString> {
 /// Tests' keychain: a throwaway file named by `OZEN_TEST_KEYCHAIN` (key_tests::throwaway), never the
 /// login Keychain, with prompts off for the whole process, so a test can neither change the user's keys nor
 /// show a dialog that blocks every Keychain call on the Mac (OFE-55). Without one, tests fail.
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) fn test_keychain() -> Result<SecKeychain, String> {
     static NO_PROMPTS: std::sync::Once = std::sync::Once::new();
     NO_PROMPTS.call_once(|| {
@@ -174,10 +171,16 @@ pub(crate) fn test_keychain() -> Result<SecKeychain, String> {
     Ok(k)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) const TEST_PASSWORD: &str = "ozen-test";
 
+/// Off macOS there is no Keychain, so no key can be kept: sync says so instead of keeping it in a file.
+#[cfg(not(target_os = "macos"))]
+const NO_KEYCHAIN: crate::error::Unsupported =
+    crate::error::Unsupported("keeping sync keys (it uses the Keychain)");
+
 /// The raw item under Keychain service `service` (tests use a throwaway one).
+#[cfg(target_os = "macos")]
 fn read_at(service: &str) -> Result<Option<Vec<u8>>, String> {
     #[cfg(test)]
     let found = test_keychain()?
@@ -190,6 +193,11 @@ fn read_at(service: &str) -> Result<Option<Vec<u8>>, String> {
         Err(e) if e.code() == -25300 => Ok(None), // errSecItemNotFound
         Err(e) => Err(format!("Keychain: {e}")),
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn read_at(_service: &str) -> Result<Option<Vec<u8>>, String> {
+    Err(NO_KEYCHAIN.into())
 }
 
 /// A stored key's bytes as a key.
@@ -217,12 +225,19 @@ pub fn store(k: &Key) -> Result<(), String> {
 }
 
 /// `store`, under Keychain service `service`.
+#[cfg(target_os = "macos")]
 pub fn store_at(service: &str, k: &Key) -> Result<(), String> {
     #[cfg(test)]
     let r = test_keychain()?.set_generic_password(service, ACCOUNT, &k[..]);
     #[cfg(not(test))]
     let r = set_generic_password(service, ACCOUNT, &k[..]);
     r.map_err(|e| format!("Keychain: {e}"))
+}
+
+/// `store`, under Keychain service `service`: off macOS there is no Keychain.
+#[cfg(not(target_os = "macos"))]
+pub fn store_at(_service: &str, _k: &Key) -> Result<(), String> {
+    Err(NO_KEYCHAIN.into())
 }
 
 /// Removes the key from the login Keychain (`ozen sync off`); fine if there was none.
@@ -239,6 +254,7 @@ pub fn forget() -> Result<(), String> {
 }
 
 /// `forget`, under Keychain service `service`.
+#[cfg(target_os = "macos")]
 pub fn forget_at(service: &str) -> Result<(), String> {
     #[cfg(test)]
     let r = test_keychain()?
@@ -250,6 +266,12 @@ pub fn forget_at(service: &str) -> Result<(), String> {
         Err(e) if e.code() != -25300 => Err(format!("Keychain: {e}")), // -25300: errSecItemNotFound
         _ => Ok(()),
     }
+}
+
+/// `forget`, under Keychain service `service`: off macOS there is no Keychain.
+#[cfg(not(target_os = "macos"))]
+pub fn forget_at(_service: &str) -> Result<(), String> {
+    Err(NO_KEYCHAIN.into())
 }
 
 /// The key in the login Keychain, made on first use, unless this Mac was in vault `remembered`.

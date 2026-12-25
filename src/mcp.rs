@@ -13,9 +13,8 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::MetadataExt;
 use std::process::{Command, Stdio};
 
 const LINES: &str = "lines.jsonl";
@@ -79,21 +78,9 @@ enum Edit {
     Set(Row),
 }
 
-/// lines.jsonl open for appending and locked. `rewrite` swaps in a new file while holding the old one's
-/// lock, so a lock won on a swapped-out file is retried on the current one (src/transcribe.rs does the same).
-pub(crate) fn locked() -> Result<File, String> {
-    loop {
-        let f = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .append(true)
-            .open(LINES)
-            .map_err(err)?;
-        f.lock().map_err(err)?;
-        if fs::metadata(LINES).is_ok_and(|m| m.ino() == f.metadata().map_or(0, |m| m.ino())) {
-            return Ok(f);
-        }
-    }
+/// lines.jsonl open for appending and locked (src/lines_lock.rs). `rewrite` swaps in a new file while it holds the lock.
+pub(crate) fn locked() -> Result<crate::lines_lock::Locked, String> {
+    crate::lines_lock::locked().map_err(err)
 }
 
 /// Rewrite lines.jsonl under the transcriber's append lock, so no new line is lost, and swap it in by
@@ -461,6 +448,9 @@ impl Ozen {
         description = "Set the record mode the menu bar app follows (places override it while you're at one)."
     )]
     async fn set_mode(&self, Parameters(p): Parameters<SetMode>) -> Reply {
+        if !cfg!(target_os = "macos") {
+            return Err(crate::error::Unsupported("setting the record mode").into());
+        }
         let m = match p.mode {
             Mode::Always => "always",
             Mode::Meetings => "meetings",
@@ -794,6 +784,7 @@ mod tests {
         );
         assert_eq!((&edited["text"], edited["v"].is_u64()), (&json!("b"), true));
         assert!(!is_note(&rows()[0]) && is_note(&rows()[1]));
+        std::env::set_current_dir(std::env::temp_dir()).unwrap(); // Windows keeps the current folder in use
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -817,6 +808,7 @@ mod tests {
         assert_eq!(flags(), [false, false]); // no junk.json yet
         fs::write(JUNK, r#"["b"]"#).unwrap();
         assert_eq!(flags(), [false, true]);
+        std::env::set_current_dir(std::env::temp_dir()).unwrap(); // Windows keeps the current folder in use
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -835,6 +827,7 @@ mod tests {
         drop(held);
         writer.join().unwrap().unwrap();
         assert_eq!(fs::read_to_string(LINES).unwrap(), "new\n{}\n");
+        std::env::set_current_dir(std::env::temp_dir()).unwrap(); // Windows keeps the current folder in use
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -164,6 +164,7 @@ fn a_writer_killed_before_the_rename_leaves_the_old_file() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_rewrite_keeps_the_file_mode() {
     use std::os::unix::fs::PermissionsExt;

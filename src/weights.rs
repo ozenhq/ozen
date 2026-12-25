@@ -24,8 +24,8 @@ pub fn fetch(path: &Path, url: &str) -> Result<(), String> {
 
 /// The folder with a Hugging Face model's `files`: the hub cache if it has them all, else downloaded to `dir`.
 pub fn model_dir(dir: &str, repo: &str, files: &[&str]) -> Result<PathBuf, String> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let hub = Path::new(&home).join(format!(
+    let home = std::env::home_dir().unwrap_or_default();
+    let hub = home.join(format!(
         ".cache/huggingface/hub/models--{}/snapshots",
         repo.replace('/', "--")
     ));

@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -379,6 +380,7 @@ Picked by the user: {}{kev_line}{note}\n\nRead these transcripts before answerin
     for tool in ["claude", "hermes"] {
         let path = format!("{dir}/{tool}.command");
         fs::write(&path, command_script(tool)).map_err(|e| e.to_string())?;
+        #[cfg(unix)] // a .command file opens only where it can be made executable
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
     Ok(())

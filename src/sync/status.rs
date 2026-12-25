@@ -3,7 +3,6 @@
 //! <time>" here, so a user whose Macs are never on at once can see why their transcripts differ.
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::ffi::CStr;
 use std::fs;
 use std::sync::Mutex;
 
@@ -25,14 +24,9 @@ pub fn now() -> u64 {
 
 /// This Mac's name as the others list it: its host name without `.local`.
 pub fn name() -> String {
-    let mut b = [0u8; 256];
-    // SAFETY: gethostname writes at most `b.len()` bytes into `b`
-    if unsafe { libc::gethostname(b.as_mut_ptr().cast(), b.len()) } != 0 {
-        return "Mac".into();
-    }
-    CStr::from_bytes_until_nul(&b).map_or_else(
-        |_| "Mac".into(),
-        |c| c.to_string_lossy().trim_end_matches(".local").to_string(),
+    sysinfo::System::host_name().map_or_else(
+        || "Mac".into(),
+        |h| h.trim_end_matches(".local").to_string(),
     )
 }
 
