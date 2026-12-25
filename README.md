@@ -8,7 +8,8 @@ Everything runs on your Mac: no bot joins the meeting and no audio leaves the ma
 ## What it does
 
 - **Hears the call and the room.** The recorder (`src/bin/rec/main.rs`, run as `target/recorder/ozen` so macOS
-  lists it as ozen) uses ScreenCaptureKit to record three streams in 15s chunks:
+  lists it as ozen) uses ScreenCaptureKit to record three streams in chunks that end when
+  you pause, 15s at most, so a line shows about a second after it is said:
   - `call`: audio from meeting apps only (Zoom, Chrome, Teams, Slack, FaceTime, Discord)
   - `mic`: your microphone
   - `local`: every other app, e.g. a video or the `say` command. Never transcribed; it only
@@ -38,6 +39,10 @@ Everything runs on your Mac: no bot joins the meeting and no audio leaves the ma
   Each tag runs `ozen tag`, which retrains (`src/train.rs`): every person's voiceprint becomes the average of all lines tagged as them
   (stored in the registry, so tags accumulate across meetings), untagged lines are relabeled with the new
   prints, and the live transcriber reloads them.
+- **Lets you hear a line before tagging it.** Not sure who said a line? **▶ Play** at the top of its menu plays it, and
+  the menu comes back so you can pick a name while it plays. The transcriber keeps the audio of every line it isn't sure
+  about (an unnamed or unknown speaker, or one it doubts) as a small clip in `clips/` (`src/clips.rs`, ~14 MB per hour
+  of speech, local only, last 7 days); other lines play while their chunk is still in `recent/`.
 - **Shares voices across your Macs** (without [sync](#sync); with it, each Mac rebuilds the same voiceprints
   from the synced tags and nothing goes to the registry). The registry is a git repo that every Mac clones into `~/ozen/voices`.
   `ozen start` pulls it, the running transcriber pulls again every few minutes (`PULL_EVERY` in `src/transcribe.rs`),
@@ -58,7 +63,7 @@ Everything runs on your Mac: no bot joins the meeting and no audio leaves the ma
   writing that voice from then on. Ignored prints stay on this Mac (`ignore.json`), never in the registry. To undo,
   tag the line as a person or **Clear tag**, or use a voice's **Stop ignoring** in **Voices…**.
 - **Shows how far behind transcription is.** **Timebar…** in the panel (or the right-click menu) draws every
-  recorded 15s chunk per stream on a local-time bar with a line at now: done, still waiting, or skipped on an error.
+  recorded chunk per stream on a local-time bar with a line at now: done, still waiting, or skipped on an error.
   Scroll or drag back through history, pinch or ⌘-scroll to zoom, **Now** to follow live. Under it, how long after
   recording each chunk was done and how many were waiting at each moment; above it, the backlog, median delay,
   speed against real time, chunks done per minute and when the backlog clears at that pace. The transcriber logs each
@@ -98,6 +103,12 @@ Everything runs on your Mac: no bot joins the meeting and no audio leaves the ma
   live, or stops once done if nothing is recording. Pause is hidden while off: without a transcriber loaded it would
   be the same as Stop. **Low priority** in the same window runs the transcriber at macOS background priority
   (`ozen priority low`), so it gives way to your other apps' CPU, disk and GPU work; the transcript can lag behind.
+- **Choose the speech model.** **Model** in Advanced settings (or `ozen model whisper|fast|mine`) switches the live
+  transcriber in a few seconds, mid-recording too, and only the chosen model stays in memory. *Whisper* writes
+  punctuation. *Fast* ([EmbeddingGemma 2 ASR](https://huggingface.co/MaorB/embeddinggemma-2-asr-hebrew-english-streaming),
+  run on the GPU in Rust by `src/fast.rs`) hears Hebrew and English in one pass, but writes no punctuation or capital
+  letters. *My voice* is Fast with a text part tuned on your own recordings: put that file, or a link to it, at
+  `models/fast/mine.safetensors`. If a model doesn't load, the panel says why and the current one keeps working.
 - **Timeline view.** Switch the panel to **Timeline** for the latest meeting (10 minutes of silence ends one, as in
   **Meetings**): when it ran and how long, then one lane per speaker with their talk time, share of the talk and a
   bar comparing it to whoever talked most. Unnamed voices that spoke under a minute, and lines nobody is sure of,
@@ -222,6 +233,7 @@ LAN-only Mac's code makes the new one LAN-only too.
 | `target/release/ozen app` | Build and install `~/Applications/Ozen.app` |
 | `target/release/ozen bar` | Build if needed and open Ozen.app |
 | `target/release/ozen look [N]` | Screenshot to `screen-small.png` and print the last N transcript lines (tagged speakers, fixed text). Use it to answer "what's on screen / what was just said" |
+| `target/release/ozen play <line-id>` / `play stop` | Play a line's audio in the background (stopping the one playing), to hear who said it before tagging |
 | `target/release/ozen tag <line-id> "Dana Levi"` | Tag a line (what the panel does); empty name clears. Retrains and pushes the registry |
 | `target/release/ozen cast room "Dana Levi"` | Name who is on a source (`room` or `call`) for the meeting happening now: tags its untagged lines and every new one by source, until the meeting ends. `ozen cast room` clears it, `ozen cast` prints it. Retrains |
 | `target/release/ozen timebar` | JSON of every chunk (start, stream, done / waiting / error / old, delay stats) that **Timebar…** draws |
@@ -234,7 +246,7 @@ LAN-only Mac's code makes the new one LAN-only too.
 | `target/release/ozen sync undo` | Put the synced files back as they were before the last big batch from another Mac, and pause sync until `sync init` |
 | `target/release/ozen retrain` | Rebuild voiceprints, relabels, ignored voices and accuracy from all tags |
 | `target/release/ozen eval [--vocab 0,10,30] [--repeat 0,1,2] [--real] [--fresh]` | Score learning settings (hint-word cap, repeats before an automatic correction) on fixed spoken lines, best first. See [Tuning how fixes teach](#tuning-how-fixes-teach) |
-| `target/release/ozen compare [N]` | Transcribe the last N real chunks (kept in `recent/`, 20 max, local only; the computer's own audio goes to `recent/local/` for replaying a missed echo) with stock vs Hebrew vs Hebrew+vocab, to judge changes on your own speech. Shows what the live filters keep, or `(dropped: …)` with Whisper's raw text. `OZEN_KEEP_AUDIO=0` keeps none |
+| `target/release/ozen compare [N]` | Transcribe the last N real chunks (kept in `recent/`, 60 max, local only; the computer's own audio goes to `recent/local/` for replaying a missed echo) with stock vs Hebrew vs Hebrew+vocab, to judge changes on your own speech. Shows what the live filters keep, or `(dropped: …)` with Whisper's raw text. `OZEN_KEEP_AUDIO=0` keeps none |
 | `target/release/ozen eval-overlap [ami] [he] [call] [--n 20]` | Score people-talking-at-once separation (`src/overlap.rs`) on real speech: AMI meetings, Hebrew speakers, call-codec audio. Recall and extra words with utterances whole vs separated, for overlaps and solos; downloads each set once to `eval/data/` |
 | `cargo nextest run` | Every test: Rust unit tests (each file's in `<file>_tests.rs` beside it, loaded with `#[cfg(test)] #[path = "<file>_tests.rs"] mod tests;`), `tests/cli.rs` running the CLI on sample folders (`OZEN_DIR`) the way the panel calls it, and `insta` snapshots (`cargo insta review` after an intended change) |
 | `target/release/ozen show [N]` | Last N lines with tag-corrected speakers and fixed text |
