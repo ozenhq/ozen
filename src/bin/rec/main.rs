@@ -63,6 +63,9 @@ struct Output(Arc<Recorder>, &'static str);
 
 impl SCStreamOutputTrait for Output {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, of_type: SCStreamOutputType) {
+        if matches!(of_type, SCStreamOutputType::Microphone) {
+            self.0.reset_mic(); // the mic is alive, even when its buffer is not one we write
+        }
         if !matches!(of_type, SCStreamOutputType::Screen) {
             write_sample(&self.0, &sample, self.1);
         }
