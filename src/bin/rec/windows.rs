@@ -22,8 +22,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, sleep, spawn};
 use std::time::{Duration, Instant, SystemTime};
 use wasapi::{
-    AudioCaptureClient, AudioClient, Device, DeviceEnumerator, Direction, SampleType, StreamMode,
-    WasapiError, WaveFormat, initialize_mta,
+    AudioCaptureClient, AudioClient, Device, DeviceEnumerator, Direction, Handle, SampleType,
+    StreamMode, WasapiError, WaveFormat, initialize_mta,
 };
 
 const RATE: u32 = 48000;
@@ -42,6 +42,7 @@ enum Source {
 struct Open {
     _client: AudioClient, // keeps the stream alive: releasing it stops the capture
     capture: AudioCaptureClient,
+    _event: Handle, // the stream signals it; we poll instead, but it must stay open
 }
 
 fn open_source(src: &Source) -> Result<Option<Open>, WasapiError> {
@@ -63,17 +64,20 @@ fn open_source(src: &Source) -> Result<Option<Open>, WasapiError> {
         }
     };
     let format = WaveFormat::new(32, 32, SampleType::Float, RATE as usize, 1, None);
-    // Polling: one loop reads every source, and a loopback that stays silent just returns no packets.
-    let mode = StreamMode::PollingShared {
+    // Event mode is what app loopback is known to work with. One loop still polls every source: a loopback that
+    // stays silent signals nothing.
+    let mode = StreamMode::EventsShared {
         autoconvert: true,
         buffer_duration_hns: 2_000_000,
     };
     client.initialize_client(&format, Direction::Capture, mode, None)?;
     let capture = client.get_audiocaptureclient()?;
+    let event = client.set_get_eventhandle()?;
     client.start_stream()?;
     Ok(Some(Open {
         _client: client,
         capture,
+        _event: event,
     }))
 }
 
