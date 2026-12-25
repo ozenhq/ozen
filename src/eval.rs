@@ -95,7 +95,7 @@ fn synthetic() -> Result<Vec<Case>, String> {
             if let Some(secs) = r.get("noise").and_then(Value::as_f64) {
                 write_noise(&audio, secs)?;
             } else if !cfg!(target_os = "macos") {
-                return Err("making speech for an eval case needs macOS's say: not supported on this system yet".into());
+                return Err(crate::error::Unsupported("making speech for an eval case").into());
             } else if !crate::ok(
                 crate::cmd("say")
                     .args(["-v", "Carmit", "--data-format=LEI16@16000", "-o"])

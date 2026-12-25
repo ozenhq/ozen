@@ -11,6 +11,7 @@ mod crdt;
 #[cfg(target_os = "macos")]
 mod dmg;
 mod ecapa;
+mod error;
 mod eval;
 mod eval_overlap;
 mod fast;
@@ -186,7 +187,10 @@ fn cmd(program: &str) -> Command {
         .map(PathBuf::from)
         .chain(std::env::split_paths(&path));
     let mut c = Command::new(program);
-    c.env("PATH", std::env::join_paths(dirs).unwrap_or_default());
+    match std::env::join_paths(dirs) {
+        Ok(p) => drop(c.env("PATH", p)),
+        Err(e) => eprintln!("{program}: PATH not extended, keeping the inherited one: {e}"),
+    }
     c
 }
 
@@ -273,8 +277,7 @@ fn start_transcriber() {
 /// `taskpolicy -b` at launch would mark the threads instead, and `-B` can't undo that.
 fn set_priority(low: bool) {
     if !cfg!(target_os = "macos") {
-        eprintln!("priority: not supported on this system yet");
-        return;
+        return; // `ozen priority` refuses it first
     }
     for pid in ours(TR) {
         let _ = cmd("taskpolicy")
@@ -345,7 +348,7 @@ fn main() {
     if !cfg!(target_os = "macos")
         && ["app", "bar", "dmg", "look", "mic", "open"].contains(&name.as_str())
     {
-        eprintln!("ozen {name}: not supported on this system yet");
+        eprintln!("{}", error::Unsupported(&format!("ozen {name}")));
         exit(1);
     }
     match name.as_str() {
@@ -392,7 +395,12 @@ fn main() {
         },
         "models" => println!("{}", hearing::menu(Path::new(""))),
         "priority" => {
-            let low = match std::env::args().nth(2).as_deref() {
+            let arg = std::env::args().nth(2);
+            if !cfg!(target_os = "macos") && matches!(arg.as_deref(), Some("low" | "normal")) {
+                eprintln!("{}", error::Unsupported("ozen priority"));
+                exit(1);
+            }
+            let low = match arg.as_deref() {
                 Some("low") => {
                     File::create(LOW_PRIORITY).expect("create .low-priority");
                     true
@@ -616,7 +624,12 @@ fn main() {
             let backing_off = fs::metadata(&error)
                 .and_then(|m| m.modified())
                 .is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 60));
-            if !backing_off && !running(LOCATE) && prepare(LOCATE_BUILT, LOCATE_BIN) {
+            // off macOS there is no location: the null below says so, without a message on each poll
+            if cfg!(target_os = "macos")
+                && !backing_off
+                && !running(LOCATE)
+                && prepare(LOCATE_BUILT, LOCATE_BIN)
+            {
                 spawn_detached(
                     cmd(LOCATE_BIN).args(["watch", places::HERE]),
                     Stdio::null(),

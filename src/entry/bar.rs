@@ -11,6 +11,10 @@ pub(crate) use app::{
     APP, App, ask, cli, confirm, crdt, fail, later, main_thread, places, timeline,
 };
 
+#[cfg(not(target_os = "macos"))]
+#[path = "../error.rs"]
+mod error;
+
 #[cfg(target_os = "macos")]
 fn main() {
     app::main()
@@ -18,6 +22,6 @@ fn main() {
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
-    eprintln!("the menu bar app is not supported on this system yet");
+    eprintln!("{}", error::Unsupported("the menu bar app"));
     std::process::exit(1);
 }

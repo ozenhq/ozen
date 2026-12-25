@@ -449,10 +449,7 @@ impl Ozen {
     )]
     async fn set_mode(&self, Parameters(p): Parameters<SetMode>) -> Reply {
         if !cfg!(target_os = "macos") {
-            return Err(
-                "the record mode is set with macOS's defaults: not supported on this system yet"
-                    .into(),
-            );
+            return Err(crate::error::Unsupported("setting the record mode").into());
         }
         let m = match p.mode {
             Mode::Always => "always",

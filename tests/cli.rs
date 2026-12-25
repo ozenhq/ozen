@@ -103,6 +103,8 @@ fn second_transcriber_exits() {
     );
 }
 
+// priority is macOS's: elsewhere setting it is refused (below)
+#[cfg(target_os = "macos")]
 #[test]
 fn priority_is_remembered() {
     let dir = folder(&[]);
@@ -121,6 +123,23 @@ fn priority_is_remembered() {
     assert_eq!(priority(&[]), "low\n");
     priority(&["normal"]);
     assert_eq!(priority(&[]), "normal\n");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn priority_off_macos_says_so_and_changes_nothing() {
+    let dir = folder(&[]);
+    for arg in ["low", "normal"] {
+        let out = Command::cargo_bin("ozen")
+            .unwrap()
+            .env("OZEN_DIR", dir.path())
+            .args(["priority", arg])
+            .assert()
+            .code(1);
+        let err = String::from_utf8_lossy(&out.get_output().stderr).into_owned();
+        assert!(err.starts_with("ozen priority: macOS only"), "{err}");
+    }
+    assert!(!dir.path().join(".low-priority").exists());
 }
 
 #[test]

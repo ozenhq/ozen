@@ -4,6 +4,10 @@
 #[path = "../bin/locate.rs"]
 mod app;
 
+#[cfg(not(target_os = "macos"))]
+#[path = "../error.rs"]
+mod error;
+
 #[cfg(target_os = "macos")]
 fn main() {
     app::main()
@@ -11,6 +15,6 @@ fn main() {
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
-    eprintln!("the location helper is not supported on this system yet");
+    eprintln!("{}", error::Unsupported("the location helper"));
     std::process::exit(1);
 }

@@ -4,6 +4,10 @@
 #[path = "../bin/rec/main.rs"]
 mod app;
 
+#[cfg(not(target_os = "macos"))]
+#[path = "../error.rs"]
+mod error;
+
 #[cfg(target_os = "macos")]
 fn main() {
     app::main()
@@ -11,6 +15,6 @@ fn main() {
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
-    eprintln!("the recorder is not supported on this system yet");
+    eprintln!("{}", error::Unsupported("the recorder"));
     std::process::exit(1);
 }

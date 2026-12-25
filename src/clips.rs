@@ -176,7 +176,7 @@ pub fn cli(usage: &str) {
 /// Plays the line in the background, stopping whatever `ozen play` started before.
 pub fn play(id: &str) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
-        return Err("playing a clip needs macOS's afplay: not supported on this system yet".into());
+        return Err(crate::error::Unsupported("playing a clip").into());
     }
     let raw = crate::crdt::parse_jsonl(&fs::read_to_string("lines.jsonl").unwrap_or_default());
     let line = crate::crdt::live_rows(&raw)
