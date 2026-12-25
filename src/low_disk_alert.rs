@@ -20,9 +20,7 @@ pub fn check() -> Option<String> {
 /// Says once per process that nothing here watches the free space.
 pub(crate) fn no_check() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        eprintln!("low-disk warning is off on Windows: watch the free space yourself")
-    });
+    ONCE.call_once(|| eprintln!("{}", crate::error::NoDiskCheck));
 }
 
 /// Free space in GB from `df -k` output (second line, fourth column: available 1K blocks).

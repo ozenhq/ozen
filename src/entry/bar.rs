@@ -13,6 +13,7 @@ pub(crate) use app::{
 
 #[cfg(not(target_os = "macos"))]
 #[path = "../error.rs"]
+#[allow(dead_code)] // this stub uses only `Unsupported`
 mod error;
 
 #[cfg(target_os = "macos")]

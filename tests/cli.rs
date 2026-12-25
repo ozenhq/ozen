@@ -142,6 +142,17 @@ fn priority_off_macos_says_so_and_changes_nothing() {
     assert!(!dir.path().join(".low-priority").exists());
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn place_off_macos_says_why_there_is_no_location() {
+    let places = json!([{"label": "Home", "action": "off", "lat": 1.0, "lon": 2.0}]);
+    let dir = folder(&[("places.json", places.to_string())]);
+    let out = ozen(&dir, &["place"]);
+    assert!(out["place"].is_null());
+    let why = out["unsupported"].as_str().unwrap_or_default();
+    assert!(why.starts_with("location: macOS only"), "{out}");
+}
+
 #[test]
 fn split_counts_queued_chunks() {
     let dir = folder(&[

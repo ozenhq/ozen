@@ -192,7 +192,7 @@ fn cmd(program: &str) -> Command {
     let mut c = Command::new(program);
     match std::env::join_paths(dirs) {
         Ok(p) => drop(c.env("PATH", p)),
-        Err(e) => eprintln!("{program}: PATH not extended, keeping the inherited one: {e}"),
+        Err(e) => eprintln!("{}", error::PathNotExtended(program, e)),
     }
     c
 }
@@ -616,6 +616,14 @@ fn main() {
                 let _ = fs::remove_file(format!("{}.error", places::HERE));
                 return println!(r#"{{"here":null,"place":null}}"#);
             }
+            if !cfg!(target_os = "macos") {
+                // the reason goes in the answer, so a poll prints no message
+                let why = error::Unsupported("location").to_string();
+                return println!(
+                    "{}",
+                    serde_json::json!({"here": null, "place": null, "unsupported": why})
+                );
+            }
             // After sleep the Mac may have moved: a new watcher sends a fresh fix; here.json holds the old one till then.
             if std::env::args().any(|a| a == "--restart") {
                 signal(Signal::Term, LOCATE);
@@ -627,12 +635,7 @@ fn main() {
             let backing_off = fs::metadata(&error)
                 .and_then(|m| m.modified())
                 .is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 60));
-            // off macOS there is no location: the null below says so, without a message on each poll
-            if cfg!(target_os = "macos")
-                && !backing_off
-                && !running(LOCATE)
-                && prepare(LOCATE_BUILT, LOCATE_BIN)
-            {
+            if !backing_off && !running(LOCATE) && prepare(LOCATE_BUILT, LOCATE_BIN) {
                 spawn_detached(
                     cmd(LOCATE_BIN).args(["watch", places::HERE]),
                     Stdio::null(),

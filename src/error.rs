@@ -23,3 +23,48 @@ impl From<Unsupported<'_>> for String {
         e.to_string()
     }
 }
+
+/// A process that a stop or pause did not reach.
+#[derive(Debug)]
+pub struct StopFailed(pub u32);
+
+impl fmt::Display for StopFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "could not stop ozen process {}: it may have exited already, or this user may not stop it. \
+             Check the system's process list",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for StopFailed {}
+
+/// The disk's free space is read with `df`, which Windows lacks.
+#[derive(Debug)]
+pub struct NoDiskCheck;
+
+impl fmt::Display for NoDiskCheck {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("low-disk warning is off on Windows: watch the free space yourself")
+    }
+}
+
+impl std::error::Error for NoDiskCheck {}
+
+/// A folder could not go on the PATH of `program`; it runs with the inherited one.
+#[derive(Debug)]
+pub struct PathNotExtended<'a>(pub &'a str, pub std::env::JoinPathsError);
+
+impl fmt::Display for PathNotExtended<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}: PATH not extended, keeping the inherited one: {}",
+            self.0, self.1
+        )
+    }
+}
+
+impl std::error::Error for PathNotExtended<'_> {}
