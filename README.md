@@ -159,8 +159,10 @@ Output is `transcript.txt`:
 ## Setup
 
 Requires macOS 15+ on Apple Silicon, Xcode command line tools, [Rust](https://rustup.rs) (`cargo`) and `ffmpeg`.
-Linux and Windows build the CLI and run its tests (`cargo nextest run`). The recorder, the menu bar app, the
-Keychain and the pairing clipboard are macOS only.
+Linux and Windows build the CLI and run its tests (`cargo nextest run`). These are macOS only: recording
+(`start`, `resume`, `record`), the menu bar app (`app`, `bar`, `dmg`, `open`) and its record mode, `look`, `mic`,
+location, `priority low`, `play`, spoken eval cases, sync keys (Keychain) and pairing. The low-disk warning is
+off on Windows.
 
 ```sh
 git clone https://github.com/ozenhq/ozen ~/ozen

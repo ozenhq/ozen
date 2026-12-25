@@ -56,6 +56,9 @@ use std::time::Duration;
 
 const USAGE: &str = "\
 ozen control: start | pause | resume | stop | record | process | priority | model | models | status | health | look | fix | eval | compare | tag | ignore | play | tag-menu | mic | transcript | unsure | controls | voices | name | rename | forget | retrain | merge | sync | show | place | places | meetings | gather | live | open | app | bar | mcp
+macOS only (other systems say so): start, resume, record, pause's recorder, priority low|normal, play, look,
+mic, open, app, bar, dmg, the location in place/places, sync keys and pairing, and the menu bar record mode.
+
   start/resume  record + transcribe
   pause         stop recording; transcriber stays loaded so resume is instant
   stop          stop recording, finish transcribing what's queued, then exit

@@ -1,19 +1,18 @@
 name: ci
-# main once a day, plus manual runs (workflow_dispatch, any branch). Pull requests run only the Linux job (linux): the
-# macOS runs (10x rate) hit this private repo's Actions limit. The daily run catches what lands on main, one run however
-# many merges land.
+# main once a day, pull requests, and manual runs (workflow_dispatch, any branch). A pull request runs every job but
+# advisories; the daily run skips the Linux and Windows jobs: the macOS job covers main there.
 on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
   pull_request:
+    paths-ignore: [".github/workflows/nightly-*.yml", "**/*.md"]
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   changed:
-    # Linux, billed 1x: lets the daily run skip the macOS job when main has not moved since yesterday.
-    if: github.event_name != 'pull_request'
+    # Lets the daily run skip the macOS job when main has not moved since yesterday.
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.c.outputs.run }}
