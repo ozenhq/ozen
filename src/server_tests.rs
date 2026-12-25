@@ -191,6 +191,11 @@ fn the_url_and_name_are_checked_and_saved_as_one_line() {
         Server::from_line("http://127.0.0.1:8080").unwrap().line(),
         "http://127.0.0.1:8080"
     );
-    assert!(Server::from_line("").unwrap_err().contains("ozen model"));
+    assert!(
+        Server::from_line("")
+            .unwrap_err()
+            .to_string()
+            .contains("ozen model")
+    );
     assert!(Server::from_line("http://a b c").is_err());
 }

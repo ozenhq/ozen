@@ -1,5 +1,6 @@
 //! A speech-to-text server the user chose (`ozen model <url> [name]`): any server with OpenAI's
 //! `/audio/transcriptions` API, such as whisper.cpp, faster-whisper, vLLM or a hosted API. Each clip's audio goes to it.
+use crate::error::BadServer;
 use serde_json::Value;
 use std::io::Cursor;
 use std::time::Duration;
@@ -35,20 +36,20 @@ pub fn key() -> Option<String> {
 
 impl Server {
     /// Checks a server URL (http or https, no user name or password) and an optional one-word model name.
-    pub fn new(url: &str, name: Option<&str>) -> Result<Server, String> {
+    pub fn new(url: &str, name: Option<&str>) -> Result<Server, BadServer> {
         if url.contains(char::is_whitespace) {
-            return Err(format!("the server URL {url} has a space in it"));
+            return Err(BadServer::Space(url.into()));
         }
-        let parsed = Url::parse(url.trim_end_matches('/'))
-            .map_err(|e| format!("{url} is not a URL: {e}"))?;
+        let parsed =
+            Url::parse(url.trim_end_matches('/')).map_err(|e| BadServer::NotUrl(url.into(), e))?;
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(format!("{url} must start with http:// or https://"));
+            return Err(BadServer::Scheme(url.into()));
         }
         if !parsed.username().is_empty() || parsed.password().is_some() {
-            return Err("the server URL must not hold a user name or password; the key goes in OZEN_STT_KEY".into());
+            return Err(BadServer::UserInfo);
         }
         if name.is_some_and(|n| n.is_empty() || n.contains(char::is_whitespace)) {
-            return Err("the model name must be one word".into());
+            return Err(BadServer::ModelName);
         }
         Ok(Server {
             url: parsed,
@@ -57,13 +58,13 @@ impl Server {
     }
 
     /// Reads a saved `<url> [name]` line.
-    pub fn from_line(line: &str) -> Result<Server, String> {
+    pub fn from_line(line: &str) -> Result<Server, BadServer> {
         let parts: Vec<&str> = line.split_whitespace().collect();
         match parts[..] {
-            [] => Err("no server saved: run ozen model <url> [name] first".into()),
+            [] => Err(BadServer::NoneSaved),
             [url] => Server::new(url, None),
             [url, name] => Server::new(url, Some(name)),
-            _ => Err("the saved server must be `<url> [name]`".into()),
+            _ => Err(BadServer::SavedShape),
         }
     }
 
@@ -91,10 +92,8 @@ impl Server {
     }
 
     /// Why this server must not be used with `key`, if so: the key never goes over plain http to another machine.
-    pub fn refusal(&self, key: Option<&str>) -> Option<String> {
-        (key.is_some() && !self.private()).then(|| {
-            "OZEN_STT_KEY is not sent over plain http:// to another machine; use https://".into()
-        })
+    pub fn refusal(&self, key: Option<&str>) -> Option<BadServer> {
+        (key.is_some() && !self.private()).then_some(BadServer::KeyOverHttp)
     }
 
     /// A warning when the audio itself would cross the network unencrypted.
@@ -110,7 +109,7 @@ impl Server {
     /// The text of one clip (16 kHz mono f32). `key` goes in an `Authorization: Bearer` header.
     pub fn transcribe(&self, clip: &[f32], key: Option<&str>) -> Result<String, Error> {
         if let Some(why) = self.refusal(key) {
-            return Err(Error::Retry(why));
+            return Err(Error::Retry(why.into()));
         }
         let boundary = boundary().map_err(Error::Retry)?;
         let body = self.body(clip, &boundary).map_err(Error::Skip)?;

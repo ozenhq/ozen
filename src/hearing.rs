@@ -94,7 +94,7 @@ pub fn choose(dir: &Path, id: Option<&str>, name: Option<&str>) -> Result<Model,
     let model = if id.starts_with("http://") || id.starts_with("https://") {
         let server = Server::new(id, name)?;
         if let Some(why) = server.refusal(crate::server::key().as_deref()) {
-            return Err(why);
+            return Err(why.into());
         }
         if let Some(warning) = server.warning() {
             eprintln!("{warning}");
@@ -103,7 +103,7 @@ pub fn choose(dir: &Path, id: Option<&str>, name: Option<&str>) -> Result<Model,
         std::fs::write(dir.join(SERVER), format!("{line}\n")).map_err(|e| e.to_string())?;
         Model::Server
     } else if name.is_some() {
-        return Err("a model name goes with a server URL".into());
+        return Err(crate::error::BadServer::NameWithoutUrl.into());
     } else {
         Model::from_id(id).ok_or_else(|| {
             format!("no model {id}: choose whisper, fast, mine, server or a server URL")
@@ -111,7 +111,7 @@ pub fn choose(dir: &Path, id: Option<&str>, name: Option<&str>) -> Result<Model,
     };
     if !model.available(dir) {
         return Err(match model {
-            Model::Server => "no server saved: run ozen model <url> [name] first".into(),
+            Model::Server => crate::error::BadServer::NoneSaved.to_string(),
             _ => format!("put your trained file at {MINE} first"),
         });
     }
@@ -172,7 +172,7 @@ fn load(what: &Wanted) -> Result<Engine, String> {
         Model::Whisper => Whisper::load().map(|w| Engine::Whisper(Box::new(w))),
         Model::Fast => fast(None),
         Model::Mine => fast(Some(Path::new(MINE))),
-        Model::Server => Server::from_line(&what.2).map(Engine::Server),
+        Model::Server => Ok(Engine::Server(Server::from_line(&what.2)?)),
     }
 }
 
