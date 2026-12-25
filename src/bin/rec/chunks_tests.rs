@@ -66,6 +66,9 @@ fn pace_fills_gaps_and_not_steady_streams() {
     let now = Duration::from_secs(2);
     assert_eq!(p.silence_due(now, 48000), 96000 - 48000 - 9600);
     assert_eq!(p.silence_due(now, 48000), 0);
+    // after a sleep the gap is skipped, and filling goes on from there
+    assert_eq!(p.silence_due(Duration::from_secs(3600), 48000), 0);
+    assert_eq!(p.silence_due(Duration::from_secs(3601), 48000), 48000);
 }
 
 #[test]

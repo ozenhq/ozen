@@ -125,3 +125,40 @@ impl From<BadServer> for String {
         e.to_string()
     }
 }
+
+/// Why the Windows recorder can't capture. Each message says what to do; `ozen health` shows it.
+#[allow(dead_code)] // only the Windows recorder (rec.exe) builds these
+#[derive(Debug)]
+pub enum CaptureError<'a> {
+    /// The Windows privacy setting blocks the microphone.
+    MicDenied,
+    /// One source ("mic", "call" or "local") failed; the second field is Windows' reason.
+    Source(&'a str, String),
+    /// The chunk folder could not be made.
+    ChunkDir(&'a str, std::io::Error),
+}
+
+impl fmt::Display for CaptureError<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MicDenied => f.write_str(
+                "microphone access is off: allow it in Settings > Privacy & security > Microphone",
+            ),
+            Self::Source(tag, why) => write!(
+                f,
+                "{} could not be recorded ({why}). Check the device in Settings > System > Sound",
+                match *tag {
+                    "mic" => "your microphone",
+                    "call" => "the call audio",
+                    _ => "the computer audio",
+                }
+            ),
+            Self::ChunkDir(dir, why) => write!(
+                f,
+                "can't make the recording folder {dir} ({why}). Check that it is writable"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CaptureError<'_> {}

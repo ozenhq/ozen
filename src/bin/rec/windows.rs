@@ -5,6 +5,9 @@
 mod chunks;
 mod cut;
 mod devices;
+#[allow(dead_code)] // the recorder reports only its own errors
+#[path = "../../error.rs"]
+mod error;
 #[path = "../../meeting_apps.rs"]
 mod meeting_apps;
 #[path = "../../mic.rs"]
@@ -16,6 +19,7 @@ use chunks::{
     checkout_gone, flag, publish_partials,
 };
 use devices::{array_mic, default_id, input_name};
+use error::CaptureError;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -73,7 +77,6 @@ fn build(
     why: &str,
     mic: Option<String>,
     meeting: Option<(&str, u32)>,
-    separable: bool,
 ) -> Built {
     if let Some(r) = run.take() {
         r.stop();
@@ -82,6 +85,9 @@ fn build(
     FAILED.lock().unwrap().clear(); // the sources that fail again report it again
     flag(CAPTURE_ERROR_FLAG, None);
     println!("starting capture: {why}");
+    // probed at each build: one failed probe must not merge call and computer audio for the whole run
+    let separable = separable();
+    flag(NOT_SEPARATED_FLAG, (!separable).then_some(""));
     *run = Some(Run::start(rec, sources(meeting, separable, mic)));
     println!("recording to {}", out.display());
     Built {
@@ -93,17 +99,20 @@ fn build(
 
 pub(crate) fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "chunks".into()));
-    fs::create_dir_all(out.join(".partial")).expect("create chunk dir");
+    if let Err(e) = fs::create_dir_all(out.join(".partial")) {
+        eprintln!("{}", CaptureError::ChunkDir(&out.display().to_string(), e));
+        exit(1);
+    }
     publish_partials(&out);
-    let _ = initialize_mta();
+    if let Err(e) = initialize_mta().ok() {
+        eprintln!("COM did not start, so no device can be listed: {e}");
+    }
     let cuts = Arc::new(Mutex::new(cut::Cuts::new()));
     let rec = Recorder::new(&out, &cuts);
-    let separable = separable();
-    flag(NOT_SEPARATED_FLAG, (!separable).then_some(""));
     flag(FALLBACK_FLAG, None);
     let mut meeting = mic::meeting();
     let mut run = None;
-    let mut built = build(&rec, &mut run, &out, "start", None, meeting, separable);
+    let mut built = build(&rec, &mut run, &out, "start", None, meeting);
     let mut mic_id: Option<String> = None; // the fallback mic, once the default input stayed silent
     let mut retried = false; // the mic was restarted for this silent spell
     let mut tick = 0u32;
@@ -195,20 +204,14 @@ pub(crate) fn main() {
                 Some("woke from sleep".into())
             } else if meeting_changed {
                 Some("meeting app changed".into())
+            } else if run.as_ref().is_some_and(Run::dead) {
+                Some("a capture thread stopped".into())
             } else {
                 None
             };
         }
         if let Some(why) = why {
-            built = build(
-                &rec,
-                &mut run,
-                &out,
-                &why,
-                mic_id.clone(),
-                meeting,
-                separable,
-            );
+            built = build(&rec, &mut run, &out, &why, mic_id.clone(), meeting);
         }
     }
 }
