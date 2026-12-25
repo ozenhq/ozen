@@ -11,8 +11,7 @@ use candle_core::{DType, Device, IndexOp, Result, Tensor};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 mod mel;
 use mel::Mel;
@@ -29,50 +28,6 @@ const N_SAMPLES: usize = 30 * SR; // one 30s window
 const N_FRAMES: usize = N_SAMPLES / HOP; // 3000 mel frames
 const LANGS: [(&str, u32); 2] = [("he", 50279), ("en", 50259)]; // the languages actually spoken, and their tokens
 
-/// Fetch `url` to `path` once.
-fn fetch(path: &Path, url: &str) -> std::result::Result<(), String> {
-    if path.exists() {
-        return Ok(());
-    }
-    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    let part = path.with_extension("part");
-    let ok = Command::new("curl")
-        .args(["-sfL", "--retry", "3", "-o"])
-        .arg(&part)
-        .arg(url)
-        .status()
-        .is_ok_and(|s| s.success());
-    if !ok || std::fs::rename(&part, path).is_err() {
-        let _ = std::fs::remove_file(&part);
-        return Err(format!("download {url} failed"));
-    }
-    Ok(())
-}
-
-/// A model's local files: the copy mlx_whisper already downloaded, else ours under models/whisper.
-fn model_dir(repo: &str) -> std::result::Result<PathBuf, String> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let hub = Path::new(&home).join(format!(
-        ".cache/huggingface/hub/models--{}/snapshots",
-        repo.replace('/', "--")
-    ));
-    for snap in std::fs::read_dir(hub).into_iter().flatten().flatten() {
-        if snap.path().join("weights.safetensors").exists()
-            && snap.path().join("config.json").exists()
-        {
-            return Ok(snap.path());
-        }
-    }
-    let dir = Path::new(DIR).join(repo.replace('/', "--"));
-    for f in ["config.json", "weights.safetensors"] {
-        fetch(
-            &dir.join(f),
-            &format!("https://huggingface.co/{repo}/resolve/main/{f}"),
-        )?;
-    }
-    Ok(dir)
-}
-
 struct Tokenizer {
     bpe: tiktoken_rs::CoreBPE,
     eot: u32,
@@ -88,7 +43,7 @@ struct Tokenizer {
 impl Tokenizer {
     fn load() -> std::result::Result<Self, String> {
         let path = Path::new(DIR).join("multilingual.tiktoken");
-        fetch(&path, &format!("{ASSETS}/multilingual.tiktoken"))?;
+        crate::weights::fetch(&path, &format!("{ASSETS}/multilingual.tiktoken"))?;
         let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
         let b64 = base64::engine::general_purpose::STANDARD;
         let mut ranks = HashMap::new();
@@ -170,7 +125,7 @@ fn gelu(x: &Tensor) -> Result<Tensor> {
 
 impl Model {
     fn load(repo: &str, dev: &Device) -> std::result::Result<Self, String> {
-        let dir = model_dir(repo)?;
+        let dir = crate::weights::model_dir(DIR, repo, &["config.json", "weights.safetensors"])?;
         let cfg: Value = serde_json::from_slice(
             &std::fs::read(dir.join("config.json")).map_err(|e| e.to_string())?,
         )

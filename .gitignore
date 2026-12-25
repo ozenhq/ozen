@@ -7,6 +7,7 @@ models/
 # per-meeting data: audio, transcript, screenshots, speaker state
 chunks/
 recent/
+clips/
 transcript.txt
 start.log
 start.log.1
@@ -22,6 +23,8 @@ mic-fallback
 .record-only
 .processing
 .low-priority
+.model
+.model-error
 *.png
 lines.jsonl
 junk.json
