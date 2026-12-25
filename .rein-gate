@@ -1,0 +1,3 @@
+# The test steps of .github/workflows/ci.yml (cargo nextest run, then the preserve_order run): cargo test fails
+# the cwd-changing tests, so nextest runs them, one process per test.
+sh scripts/test-gate.sh
