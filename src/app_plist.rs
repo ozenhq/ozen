@@ -5,6 +5,7 @@
 pub const BONJOUR: &str = "_ozen-sync._tcp";
 
 /// Info.plist for Ozen.app at this `version` (a git short hash, or "dev").
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only the macOS app bundle and its tests use it
 pub fn info_plist(version: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
