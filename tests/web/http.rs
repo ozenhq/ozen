@@ -1,0 +1,136 @@
+//! The panel server's HTTP checks: the token, Host and Origin, the state, and the model POST.
+use crate::support::{App, chosen, fixture, folder, send};
+use serde_json::Value;
+
+#[test]
+fn requests_without_or_with_a_wrong_token_get_401() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let no_token = send(app.port, "GET", "/api/state", &[], "");
+    assert_eq!(no_token.status, 401);
+    let wrong = send(
+        app.port,
+        "GET",
+        "/api/state",
+        &[("Authorization", "Bearer nope")],
+        "",
+    );
+    assert_eq!(wrong.status, 401);
+}
+
+#[test]
+fn a_foreign_origin_or_host_gets_403_even_with_the_token() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let auth = app.bearer();
+    let origin = format!("http://127.0.0.1:{}", app.port);
+    let own = send(
+        app.port,
+        "GET",
+        "/api/state",
+        &[("Authorization", &auth), ("Origin", &origin)],
+        "",
+    );
+    assert_eq!(own.status, 200, "the panel's own Origin is allowed");
+    let foreign_origin = send(
+        app.port,
+        "GET",
+        "/api/state",
+        &[("Authorization", &auth), ("Origin", "http://evil.example")],
+        "",
+    );
+    assert_eq!(foreign_origin.status, 403);
+    let foreign_host = send(
+        app.port,
+        "GET",
+        "/api/state",
+        &[("Authorization", &auth), ("Host", "evil.example")],
+        "",
+    );
+    assert_eq!(foreign_host.status, 403);
+}
+
+#[test]
+fn a_good_request_gets_the_state() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let v = app.state();
+    for key in ["status", "controls", "health", "lines", "models"] {
+        assert!(v.get(key).is_some(), "missing {key}: {v}");
+    }
+}
+
+#[test]
+fn the_page_needs_no_token_and_holds_no_data() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let r = send(app.port, "GET", "/", &[], "");
+    assert_eq!(r.status, 200);
+    assert!(
+        r.head
+            .contains("Content-Security-Policy: default-src 'none'")
+    );
+    assert!(r.head.contains("Referrer-Policy: no-referrer"));
+    assert!(!r.body.contains(&app.token));
+}
+
+#[test]
+fn a_model_post_without_the_token_changes_nothing() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let r = send(app.port, "POST", "/api/model", &[], r#"{"id":"fast"}"#);
+    assert_eq!(r.status, 401);
+    assert_eq!(chosen(dir.path()), "whisper");
+}
+
+#[test]
+fn picking_a_model_changes_the_cli_choice() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let r = app.post("/api/model", r#"{"id":"fast"}"#);
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: Value = serde_json::from_str(&r.body).expect("JSON");
+    assert_eq!(v["ok"], true);
+    assert_eq!(chosen(dir.path()), "fast");
+}
+
+#[test]
+fn a_server_url_and_name_make_the_server_the_choice() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let r = app.post(
+        "/api/model",
+        r#"{"url":"https://speech.example.test/v1","name":"big"}"#,
+    );
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(chosen(dir.path()), "server");
+}
+
+#[test]
+fn bad_model_requests_get_400_and_change_nothing() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let huge = format!(r#"{{"id":"fast","pad":"{}"}}"#, "x".repeat(5000));
+    for body in [
+        r#"{"id":"rm -rf"}"#,
+        r#"{"url":"ftp://speech.example.test"}"#,
+        r#"{}"#,
+        "not json",
+        huge.as_str(),
+    ] {
+        assert_eq!(app.post("/api/model", body).status, 400, "{body}");
+    }
+    assert_eq!(chosen(dir.path()), "whisper");
+}
+
+#[test]
+fn state_answers_the_last_400_lines() {
+    let dir = fixture();
+    let app = App::start(dir.path());
+    let v = app.state();
+    let lines = v["lines"].as_array().expect("lines");
+    assert_eq!(lines.len(), 400);
+    assert_eq!(lines[0]["id"], "l100");
+    assert_eq!(lines[399]["id"], "l499");
+    assert_eq!(lines[0]["rtl"], true, "l100 is a Hebrew line");
+}
