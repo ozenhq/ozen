@@ -127,6 +127,13 @@ fn panel_in_a_browser() {
         "ltr"
     );
 
+    // The page opens at the newest line.
+    wait_for(
+        &tab,
+        "the newest line in view",
+        "window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40",
+    );
+
     // Keyboard: Start comes first (Pause and Stop are off while stopped), then the model menu.
     tab.press_key("Tab").expect("tab");
     assert_eq!(eval(&tab, "document.activeElement.id"), "start");
@@ -159,7 +166,7 @@ fn panel_in_a_browser() {
 
     // Picking a model in the menu changes the CLI's choice.
     tab.evaluate(
-        "(() => { const s = document.getElementById('model'); s.value = 'fast'; s.dispatchEvent(new Event('change')); })()",
+        "(() => { document.getElementById('model').value = 'fast'; document.getElementById('use-model').click(); })()",
         false,
     )
     .expect("pick");

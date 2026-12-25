@@ -32,10 +32,8 @@ type Reply = (u16, &'static str, String);
 /// Serves the panel until the process ends (Ctrl+C, or Quit in the tray on Windows).
 pub fn run() {
     let _lock = lock();
-    let server = Server::http("127.0.0.1:0").unwrap_or_else(|e| {
-        eprintln!("ozen app: cannot listen on 127.0.0.1: {e}");
-        exit(1)
-    });
+    let server = Server::http("127.0.0.1:0")
+        .unwrap_or_else(|e| stop(&error::App::Listen(io::Error::other(e))));
     let port = server.server_addr().to_ip().expect("a TCP address").port();
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("the OS random generator");
@@ -58,6 +56,11 @@ pub fn run() {
     let _ = serving.join();
 }
 
+fn stop(e: &error::App) -> ! {
+    eprintln!("{e}");
+    exit(1)
+}
+
 /// The lock file, held for the life of the process. The OS drops it when the process ends.
 fn lock() -> File {
     let file = OpenOptions::new()
@@ -65,20 +68,11 @@ fn lock() -> File {
         .write(true)
         .truncate(false)
         .open(LOCK)
-        .unwrap_or_else(|e| {
-            eprintln!("{LOCK}: {e}");
-            exit(1)
-        });
+        .unwrap_or_else(|e| stop(&error::App::Lock(e)));
     match file.try_lock() {
         Ok(()) => file,
-        Err(TryLockError::WouldBlock) => {
-            eprintln!("{}", error::AppRunning);
-            exit(1)
-        }
-        Err(TryLockError::Error(e)) => {
-            eprintln!("{LOCK}: {e}");
-            exit(1)
-        }
+        Err(TryLockError::WouldBlock) => stop(&error::App::Running),
+        Err(TryLockError::Error(e)) => stop(&error::App::Lock(e)),
     }
 }
 
@@ -107,34 +101,37 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
     if header_value(req, "Host").as_deref() != Some(own.as_str())
         || origin.is_some_and(|o| o != format!("http://{own}"))
     {
-        return text(403, "forbidden");
+        return refuse(403, &error::App::Forbidden);
     }
     let path = req.url().split('?').next().unwrap_or_default().to_string();
     if path == "/" && *req.method() == Method::Get {
         return (200, "text/html; charset=utf-8", PAGE.to_string());
     }
     if !path.starts_with("/api/") {
-        return text(404, "not found");
+        return refuse(404, &error::App::NotFound);
     }
     if !authorized(req, panel) {
-        return text(401, "unauthorized");
+        return refuse(401, &error::App::Unauthorized);
     }
     let method = req.method().clone();
     match (method, path.as_str()) {
         (Method::Get, "/api/state") => match state() {
             Ok(v) => (200, "application/json", v.to_string()),
-            Err(e) => text(500, &e.to_string()),
+            Err(e) => {
+                eprintln!("ozen app: {e}");
+                refuse(500, &error::App::Command("status".into()))
+            }
         },
         (Method::Post, "/api/start") => command(&["start"]),
         (Method::Post, "/api/pause") => command(&["pause"]),
         (Method::Post, "/api/stop") => command(&["stop"]),
         (Method::Post, "/api/model") => model(req),
-        _ => text(404, "not found"),
+        _ => refuse(404, &error::App::NotFound),
     }
 }
 
-fn text(code: u16, body: &str) -> Reply {
-    (code, "text/plain; charset=utf-8", body.to_string())
+fn refuse(code: u16, why: &error::App) -> Reply {
+    (code, "text/plain; charset=utf-8", why.to_string())
 }
 
 fn header(name: &str, value: &str) -> Header {
@@ -165,8 +162,14 @@ fn same(a: &str, b: &str) -> bool {
 
 /// Everything the page shows, read from the CLI and the panel's own functions (the same ones `ozen transcript` uses).
 fn state() -> io::Result<Value> {
-    let status = read(&["status"])?;
-    let health: Vec<String> = read(&["health"])?
+    // two processes on every poll: run them side by side
+    let (status, health) = thread::scope(|s| {
+        let health = s.spawn(|| read(&["health"]));
+        (read(&["status"]), health.join())
+    });
+    let status = status?;
+    let health: Vec<String> = health
+        .map_err(|_| io::Error::other("the health check panicked"))??
         .lines()
         .filter(|l| !l.trim().is_empty())
         .map(String::from)
@@ -180,49 +183,70 @@ fn state() -> io::Result<Value> {
     }))
 }
 
+/// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's
+/// own message, or a plain one when it crashed.
 fn command(args: &[&str]) -> Reply {
-    match ozen_run(args) {
-        Ok(out) => (
-            200,
-            "application/json",
-            json!({"ok": out.ok, "message": out.message()}).to_string(),
-        ),
-        Err(e) => text(500, &e.to_string()),
-    }
+    let failed = || error::App::Command(args[0].to_string()).to_string();
+    let (ok, message) = match ozen_run(args) {
+        Ok(out) => {
+            let message = out.message();
+            if !out.ok {
+                eprintln!("ozen app: ozen {}: {message}", args[0]);
+            }
+            if !out.ok && (message.is_empty() || message.contains("panicked")) {
+                (false, failed())
+            } else {
+                (out.ok, message)
+            }
+        }
+        Err(e) => {
+            eprintln!("ozen app: ozen {}: {e}", args[0]);
+            (false, failed())
+        }
+    };
+    (
+        200,
+        "application/json",
+        json!({"ok": ok, "message": message}).to_string(),
+    )
 }
 
 /// `POST /api/model` with {"id": ...} or {"url": ..., "name": ...}. Anything else is refused before the CLI runs.
 fn model(req: &mut Request) -> Reply {
     let mut body = Vec::new();
     let read = req.as_reader().take(BODY_LIMIT + 1).read_to_end(&mut body);
-    if read.is_err() || body.len() as u64 > BODY_LIMIT {
-        return text(400, "bad request");
+    if let Err(e) = &read {
+        eprintln!("ozen app: model request: {e}");
     }
-    let Some(args) = model_args(&body) else {
-        return text(400, "bad request");
-    };
-    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    command(&refs)
+    if read.is_err() || body.len() as u64 > BODY_LIMIT {
+        return refuse(400, &error::App::BadModel);
+    }
+    match model_args(&body) {
+        Ok(args) => command(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+        Err(why) => refuse(400, &why),
+    }
 }
 
-fn model_args(body: &[u8]) -> Option<Vec<String>> {
-    let v: Value = serde_json::from_slice(body).ok()?;
+fn model_args(body: &[u8]) -> Result<Vec<String>, error::App> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| error::App::BadModel)?;
     if let Some(id) = v["id"].as_str() {
         return MODELS
             .contains(&id)
-            .then(|| vec!["model".to_string(), id.to_string()]);
+            .then(|| vec!["model".to_string(), id.to_string()])
+            .ok_or(error::App::BadModel);
     }
     let url = v["url"]
         .as_str()
-        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))?;
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .ok_or(error::App::BadModel)?;
     let mut args = vec!["model".to_string(), url.to_string()];
-    args.extend(
-        v["name"]
-            .as_str()
-            .filter(|n| !n.is_empty())
-            .map(String::from),
-    );
-    Some(args)
+    if let Some(name) = v["name"].as_str().filter(|n| !n.is_empty()) {
+        if name.contains(char::is_whitespace) {
+            return Err(error::App::ModelName);
+        }
+        args.push(name.to_string());
+    }
+    Ok(args)
 }
 
 /// The output of one `ozen` command. Both streams go to temp files: a detached child (`ozen start`) would
@@ -293,8 +317,9 @@ mod tests {
     #[test]
     fn model_args_take_only_known_ids_and_http_urls() {
         assert_eq!(model_args(br#"{"id":"fast"}"#).unwrap(), ["model", "fast"]);
-        assert!(model_args(br#"{"id":"rm -rf"}"#).is_none());
-        assert!(model_args(br#"{"url":"ftp://x"}"#).is_none());
+        assert!(model_args(br#"{"id":"rm -rf"}"#).is_err());
+        assert!(model_args(br#"{"url":"https://h/v1","name":"two words"}"#).is_err());
+        assert!(model_args(br#"{"url":"ftp://x"}"#).is_err());
         assert_eq!(
             model_args(br#"{"url":"https://h/v1","name":""}"#).unwrap(),
             ["model", "https://h/v1"]
