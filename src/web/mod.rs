@@ -1,0 +1,339 @@
+//! `ozen app` off macOS: a panel on 127.0.0.1 that only calls the ozen CLI. Windows adds a tray icon (tray.rs).
+//! The page holds no data; every `/api` call needs the token that the URL's fragment carries.
+use crate::{error, hearing, panel};
+use serde_json::{Value, json};
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
+use std::process::{Command, Stdio, exit};
+use std::sync::Arc;
+use std::thread;
+use tiny_http::{Header, Method, Request, Response, Server};
+
+#[cfg(windows)]
+mod tray;
+
+const PAGE: &str = include_str!("page.html");
+const LOCK: &str = ".app.lock"; // held while `ozen app` runs: a second one in this folder is refused
+const BODY_LIMIT: u64 = 4096;
+const MODELS: [&str; 4] = ["whisper", "fast", "mine", "server"];
+const CSP: &str =
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'";
+
+/// The bound port and this run's token. Both are checked on every request.
+struct Panel {
+    port: u16,
+    token: String,
+}
+
+/// (status, Content-Type, body)
+type Reply = (u16, &'static str, String);
+
+/// Serves the panel until the process ends (Ctrl+C, or Quit in the tray on Windows).
+pub fn run() {
+    let _lock = lock();
+    let server = Server::http("127.0.0.1:0")
+        .unwrap_or_else(|e| stop(&error::App::Listen(io::Error::other(e))));
+    let port = server.server_addr().to_ip().expect("a TCP address").port();
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the OS random generator");
+    let token = data_encoding::HEXLOWER.encode(&bytes);
+    let url = format!("http://127.0.0.1:{port}/#{token}");
+    println!("{url}");
+    let _ = io::stdout().flush();
+    let panel = Arc::new(Panel { port, token });
+    let serving = thread::spawn(move || serve(server, &panel));
+    #[cfg(windows)]
+    {
+        if std::env::var_os("OZEN_NO_BROWSER").is_none() {
+            tray::open(&url);
+        }
+        match tray::run(&url) {
+            Ok(()) => return, // Quit: the process ends with main
+            Err(e) => eprintln!("{e}"),
+        }
+    }
+    let _ = serving.join();
+}
+
+fn stop(e: &error::App) -> ! {
+    eprintln!("{e}");
+    exit(1)
+}
+
+/// The lock file, held for the life of the process. The OS drops it when the process ends.
+fn lock() -> File {
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(LOCK)
+        .unwrap_or_else(|e| stop(&error::App::Lock(e)));
+    match file.try_lock() {
+        Ok(()) => file,
+        Err(TryLockError::WouldBlock) => stop(&error::App::Running),
+        Err(TryLockError::Error(e)) => stop(&error::App::Lock(e)),
+    }
+}
+
+fn serve(server: Server, panel: &Arc<Panel>) {
+    for req in server.incoming_requests() {
+        let panel = panel.clone();
+        // one thread per request: a slow command must not hold up /api/state
+        thread::spawn(move || answer(req, &panel));
+    }
+}
+
+fn answer(mut req: Request, panel: &Panel) {
+    let (code, kind, body) = route(&mut req, panel);
+    let res = Response::from_data(body.into_bytes())
+        .with_status_code(code)
+        .with_header(header("Content-Type", kind))
+        .with_header(header("Content-Security-Policy", CSP))
+        .with_header(header("Referrer-Policy", "no-referrer"));
+    let _ = req.respond(res);
+}
+
+fn route(req: &mut Request, panel: &Panel) -> Reply {
+    // A page from another site, or a DNS-rebinding name, carries another Host or Origin.
+    let own = format!("127.0.0.1:{}", panel.port);
+    let origin = header_value(req, "Origin");
+    if header_value(req, "Host").as_deref() != Some(own.as_str())
+        || origin.is_some_and(|o| o != format!("http://{own}"))
+    {
+        return refuse(403, &error::App::Forbidden);
+    }
+    let path = req.url().split('?').next().unwrap_or_default().to_string();
+    if path == "/" && *req.method() == Method::Get {
+        return (200, "text/html; charset=utf-8", PAGE.to_string());
+    }
+    if !path.starts_with("/api/") {
+        return refuse(404, &error::App::NotFound);
+    }
+    if !authorized(req, panel) {
+        return refuse(401, &error::App::Unauthorized);
+    }
+    let method = req.method().clone();
+    match (method, path.as_str()) {
+        (Method::Get, "/api/state") => match state() {
+            Ok(v) => (200, "application/json", v.to_string()),
+            Err(e) => {
+                eprintln!("ozen app: {e}");
+                refuse(500, &error::App::Command("status".into()))
+            }
+        },
+        (Method::Post, "/api/start") => command(&["start"]),
+        (Method::Post, "/api/pause") => command(&["pause"]),
+        (Method::Post, "/api/stop") => command(&["stop"]),
+        (Method::Post, "/api/model") => model(req),
+        _ => refuse(404, &error::App::NotFound),
+    }
+}
+
+fn refuse(code: u16, why: &error::App) -> Reply {
+    (code, "text/plain; charset=utf-8", why.to_string())
+}
+
+fn header(name: &str, value: &str) -> Header {
+    Header::from_bytes(name, value).expect("a fixed header")
+}
+
+fn header_value(req: &Request, name: &'static str) -> Option<String> {
+    req.headers()
+        .iter()
+        .find(|h| h.field.equiv(name))
+        .map(|h| h.value.as_str().to_string())
+}
+
+fn authorized(req: &Request, panel: &Panel) -> bool {
+    header_value(req, "Authorization")
+        .and_then(|v| v.strip_prefix("Bearer ").map(str::to_string))
+        .is_some_and(|t| same(&t, &panel.token))
+}
+
+/// Compares without stopping at the first different byte.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
+/// Everything the page shows, read from the CLI and the panel's own functions (the same ones `ozen transcript` uses).
+fn state() -> io::Result<Value> {
+    // two processes on every poll: run them side by side
+    let (status, health) = thread::scope(|s| {
+        let health = s.spawn(|| read(&["health"]));
+        (read(&["status"]), health.join())
+    });
+    let status = status?;
+    // a failed health check is a warning: the buttons, Stop above all, must keep working
+    let health = health
+        .map_err(|_| io::Error::other("the health check panicked"))
+        .and_then(|h| h)
+        .unwrap_or_else(|e| {
+            eprintln!("ozen app: {e}");
+            error::App::Command("health".into()).to_string()
+        });
+    let health: Vec<String> = health
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(String::from)
+        .collect();
+    Ok(json!({
+        "status": status,
+        "controls": panel::controls_json(&status, false),
+        "health": health,
+        "lines": panel::transcript_json("")["lines"],
+        "models": hearing::menu(Path::new("")),
+    }))
+}
+
+/// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's
+/// own message, or a plain one when it crashed.
+fn command(args: &[&str]) -> Reply {
+    let failed = || error::App::Command(args[0].to_string()).to_string();
+    let (ok, message) = match ozen_run(args) {
+        Ok(out) => {
+            let message = out.message();
+            if !out.ok {
+                eprintln!("ozen app: ozen {}: {message}", args[0]);
+            }
+            if !out.ok && (message.is_empty() || message.contains("panicked")) {
+                (false, failed())
+            } else {
+                (out.ok, message)
+            }
+        }
+        Err(e) => {
+            eprintln!("ozen app: ozen {}: {e}", args[0]);
+            (false, failed())
+        }
+    };
+    (
+        200,
+        "application/json",
+        json!({"ok": ok, "message": message}).to_string(),
+    )
+}
+
+/// `POST /api/model` with {"id": ...} or {"url": ..., "name": ...}. Anything else is refused before the CLI runs.
+fn model(req: &mut Request) -> Reply {
+    let mut body = Vec::new();
+    let read = req.as_reader().take(BODY_LIMIT + 1).read_to_end(&mut body);
+    if let Err(e) = &read {
+        eprintln!("ozen app: model request: {e}");
+    }
+    if read.is_err() || body.len() as u64 > BODY_LIMIT {
+        return refuse(400, &error::App::BadModel);
+    }
+    match model_args(&body) {
+        Ok(args) => command(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+        Err(why) => refuse(400, &why),
+    }
+}
+
+fn model_args(body: &[u8]) -> Result<Vec<String>, error::App> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| error::App::BadModel)?;
+    if let Some(id) = v["id"].as_str() {
+        return MODELS
+            .contains(&id)
+            .then(|| vec!["model".to_string(), id.to_string()])
+            .ok_or(error::App::BadModel);
+    }
+    let url = v["url"]
+        .as_str()
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .ok_or(error::App::BadModel)?;
+    let mut args = vec!["model".to_string(), url.to_string()];
+    if let Some(name) = v["name"].as_str().filter(|n| !n.is_empty()) {
+        if name.contains(char::is_whitespace) {
+            return Err(error::App::ModelName);
+        }
+        args.push(name.to_string());
+    }
+    Ok(args)
+}
+
+/// The output of one `ozen` command. Both streams go to temp files: a detached child (`ozen start`) would
+/// hold a pipe open on Windows.
+struct Out {
+    ok: bool,
+    out: String,
+    err: String,
+}
+
+impl Out {
+    /// The CLI's warning or error (stderr). A failed command with no stderr says what it printed.
+    fn message(&self) -> String {
+        let text = if !self.ok && self.err.trim().is_empty() {
+            &self.out
+        } else {
+            &self.err
+        };
+        text.trim().to_string()
+    }
+}
+
+/// Runs this binary with fixed arguments. No shell, stdin closed.
+fn ozen_run(args: &[&str]) -> io::Result<Out> {
+    let mut out = tempfile::tempfile()?;
+    let mut err = tempfile::tempfile()?;
+    let status = Command::new(std::env::current_exe()?)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(out.try_clone()?)
+        .stderr(err.try_clone()?)
+        .status()?;
+    Ok(Out {
+        ok: status.success(),
+        out: read_back(&mut out)?,
+        err: read_back(&mut err)?,
+    })
+}
+
+/// The trimmed stdout of a command that must succeed; its stderr is the error.
+fn read(args: &[&str]) -> io::Result<String> {
+    let out = ozen_run(args)?;
+    if out.ok {
+        Ok(out.out.trim().to_string())
+    } else {
+        Err(io::Error::other(out.message()))
+    }
+}
+
+fn read_back(f: &mut File) -> io::Result<String> {
+    f.seek(SeekFrom::Start(0))?;
+    let mut s = String::new();
+    f.read_to_string(&mut s)?;
+    Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_compares_whole_strings() {
+        assert!(same("abc", "abc"));
+        assert!(!same("abc", "abd"));
+        assert!(!same("abc", "ab"));
+    }
+
+    #[test]
+    fn model_args_take_only_known_ids_and_http_urls() {
+        assert_eq!(model_args(br#"{"id":"fast"}"#).unwrap(), ["model", "fast"]);
+        assert!(model_args(br#"{"id":"rm -rf"}"#).is_err());
+        assert!(model_args(br#"{"url":"https://h/v1","name":"two words"}"#).is_err());
+        assert!(model_args(br#"{"url":"ftp://x"}"#).is_err());
+        assert_eq!(
+            model_args(br#"{"url":"https://h/v1","name":""}"#).unwrap(),
+            ["model", "https://h/v1"]
+        );
+        assert_eq!(
+            model_args(br#"{"url":"https://h/v1","name":"big"}"#).unwrap(),
+            ["model", "https://h/v1", "big"]
+        );
+    }
+}
