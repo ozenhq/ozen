@@ -24,6 +24,7 @@ button:disabled { opacity: .55; cursor: default; border-style: dashed; }
 select, input { width: 100%; max-width: 100%; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 label { display: block; margin: .6rem 0 .2rem; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#top { position: sticky; top: 0; background: var(--bg); padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
 .controls { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
 #status { font-size: 1.15rem; font-weight: 600; }
 #warnings { border-left: 4px solid var(--warn); padding-left: .75rem; color: var(--warn); }
@@ -47,20 +48,23 @@ summary { cursor: pointer; }
 <body>
 <main>
   <h1>Ozen</h1>
+  <div id="top">
   <div class="controls" role="group" aria-label="Recording">
     <button id="start" type="button" disabled>Start</button>
     <button id="pause" type="button" disabled>Pause</button>
     <button id="stop" type="button" disabled>Stop</button>
   </div>
   <p id="status" role="status" aria-busy="true">Loading</p>
-  <section id="warnings" aria-label="Warnings" hidden>
+  <section id="warnings" aria-label="Warnings" aria-live="polite" hidden>
     <h2>Warnings</h2>
     <ul id="warning-list"></ul>
   </section>
   <p id="message" role="status"></p>
   <div id="error" role="alert" hidden>
     <p id="error-text">Ozen is not answering.</p>
+    <p aria-hidden="true">(◕‿◕)</p>
     <button id="retry" type="button">Retry</button>
+  </div>
   </div>
 
   <section aria-labelledby="model-h">
@@ -190,11 +194,13 @@ summary { cursor: pointer; }
     word((WORDS[s.status] || s.status) + queued);
     buttons(s.controls);
     $('warnings').hidden = s.health.length === 0;
-    $('warning-list').replaceChildren(...s.health.map((h) => {
+    const health = JSON.stringify(s.health);
+    if ($('warning-list').dataset.key !== health) $('warning-list').replaceChildren(...s.health.map((h) => {
       const li = document.createElement('li');
       li.textContent = h;
       return li;
     }));
+    $('warning-list').dataset.key = health;
     const key = JSON.stringify(s.models);
     if (key !== models) {
       models = key;
@@ -217,7 +223,7 @@ summary { cursor: pointer; }
 
   // `why` is the server's own sentence; none means the server could not be reached.
   const fail = (why) => {
-    const text = (why || 'Ozen is not answering. Check that `ozen app` still runs.') + ' Press Retry. (\u25d5\u203f\u25d5)';
+    const text = why ? why.replace(/\.?$/, '.') : 'Ozen is not answering. Check that `ozen app` still runs, then press Retry.';
     if ($('error-text').textContent !== text) $('error-text').textContent = text;
     $('error').hidden = false;
     $('status').setAttribute('aria-busy', 'false');
@@ -254,7 +260,8 @@ summary { cursor: pointer; }
       try { j = JSON.parse(text); } catch { j = { ok: false, message: text }; }
       const ok = r.ok && j.ok === true;
       if (!ok) console.error('POST ' + path, r.status, j.message);
-      say(j.message || (ok ? '' : 'the command failed'), !ok);
+      const changed = name === 'model' || name === 'server' ? 'Speech model changed.' : '';
+      say(j.message || (ok ? changed : 'the command failed'), !ok);
     } catch (e) {
       console.error('POST ' + path, e);
       say('Ozen is not answering', true);
@@ -263,7 +270,7 @@ summary { cursor: pointer; }
       if (name === 'model' || name === 'server') models = ''; // a refused pick goes back to the chosen one
       await refresh();
       // a disabled button loses focus: give it back
-      if (document.activeElement === document.body && focused && !focused.disabled) focused.focus();
+      if (document.activeElement === document.body && focused) (focused.disabled ? $('start') : focused).focus();
     }
   };
 
@@ -277,8 +284,9 @@ summary { cursor: pointer; }
   });
   $('retry').addEventListener('click', refresh);
 
-  refresh();
-  setInterval(refresh, 2000);
+  // one poll at a time: a slow answer must not overwrite a newer one
+  const poll = () => refresh().finally(() => setTimeout(poll, 2000));
+  poll();
 })();
 </script>
 </body>

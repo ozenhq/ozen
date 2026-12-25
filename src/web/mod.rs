@@ -168,8 +168,15 @@ fn state() -> io::Result<Value> {
         (read(&["status"]), health.join())
     });
     let status = status?;
+    // a failed health check is a warning: the buttons, Stop above all, must keep working
+    let health = health
+        .map_err(|_| io::Error::other("the health check panicked"))
+        .and_then(|h| h)
+        .unwrap_or_else(|e| {
+            eprintln!("ozen app: {e}");
+            error::App::Command("health".into()).to_string()
+        });
     let health: Vec<String> = health
-        .map_err(|_| io::Error::other("the health check panicked"))??
         .lines()
         .filter(|l| !l.trim().is_empty())
         .map(String::from)
