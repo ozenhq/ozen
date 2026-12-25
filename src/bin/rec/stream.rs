@@ -90,6 +90,10 @@ fn report(tag: &'static str, error: Option<String>) {
     let mut failed = FAILED.lock().unwrap();
     match error {
         Some(e) => {
+            // once per new reason: a broken source is retried every 10 s
+            if failed.get(tag) != Some(&e) {
+                eprintln!("{tag} capture failed: {e}");
+            }
             failed.insert(tag, e);
         }
         None => {
@@ -117,7 +121,6 @@ fn fail(tag: &'static str, e: &WasapiError) {
     } else {
         CaptureError::Source(tag, e.to_string()).to_string()
     };
-    eprintln!("{tag} capture failed: {msg}");
     report(tag, Some(msg));
 }
 
