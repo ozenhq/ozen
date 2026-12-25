@@ -162,10 +162,13 @@ fn capturing_pids() -> Vec<u32> {
     use wasapi::{DeviceEnumerator, Direction, SessionState};
     let _ = wasapi::initialize_mta();
     let mut pids = vec![];
-    let Ok(devices) =
-        DeviceEnumerator::new().and_then(|e| e.get_device_collection(Direction::Capture))
-    else {
-        return pids;
+    let devices = DeviceEnumerator::new().and_then(|e| e.get_device_collection(Direction::Capture));
+    let devices = match devices {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("can't list microphones, so meeting detection is off: {e}");
+            return pids;
+        }
     };
     for i in 0..devices.get_nbr_devices().unwrap_or(0) {
         let Ok(sessions) = devices

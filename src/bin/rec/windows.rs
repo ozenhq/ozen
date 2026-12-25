@@ -13,7 +13,7 @@ use chunks::{
     CAPTURE_ERROR_FLAG, FALLBACK_FLAG, NOT_SEPARATED_FLAG, Pace, Recorder, SILENT_FLAG, STOP,
     checkout_gone, flag, publish_partials,
 };
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -27,6 +27,7 @@ use wasapi::{
 };
 
 const RATE: u32 = 48000;
+const ACCESS_DENIED: u32 = 0x8007_0005;
 const MIC_DENIED: &str =
     "microphone access is off: allow it in Settings > Privacy & security > Microphone";
 
@@ -95,39 +96,76 @@ fn pump(o: &Open, rec: &Recorder, tag: &'static str, pace: &mut Pace) -> Result<
     Ok(())
 }
 
-/// A failed source is reported and marks the recorder stopped, so the main loop rebuilds. Mic access that is off
-/// gets a message that says what to change.
-fn fail(tag: &str, rec: &Recorder, e: &WasapiError) {
-    let text = e.to_string();
-    let msg = if tag == "mic" && text.contains("0x80070005") {
-        MIC_DENIED.to_string()
-    } else {
-        text
+/// The sources that are failing now, by tag. The `capture-error` flag holds a line for each, so one source's error
+/// never hides another's.
+static FAILED: Mutex<BTreeMap<&str, String>> = Mutex::new(BTreeMap::new());
+const RETRY: Duration = Duration::from_secs(10);
+
+/// Sets or clears `tag`'s error and rewrites the flag.
+fn report(tag: &'static str, error: Option<String>) {
+    let mut failed = FAILED.lock().unwrap();
+    match error {
+        Some(e) => failed.insert(tag, e),
+        None => failed.remove(tag),
     };
-    eprintln!("{tag} capture failed: {msg}");
-    flag(CAPTURE_ERROR_FLAG, Some(&msg));
-    rec.set_stopped();
+    let text = failed.values().cloned().collect::<Vec<_>>().join("; ");
+    flag(
+        CAPTURE_ERROR_FLAG,
+        (!text.is_empty()).then_some(text.as_str()),
+    );
 }
 
-/// One source's thread. It keeps filling silence after a failure, until the main loop stops it.
-fn capture(src: Source, tag: &'static str, rec: Arc<Recorder>, stop: Arc<AtomicBool>) {
-    let _ = initialize_mta();
-    let start = Instant::now();
-    let mut pace = Pace::default();
-    let mut open = match open_source(&src) {
-        Ok(o) => o,
+fn failing(tag: &str) -> bool {
+    FAILED.lock().unwrap().contains_key(tag)
+}
+
+/// Reports a failed source. Mic access that is off gets a message that says what to change.
+fn fail(tag: &'static str, e: &WasapiError) {
+    let denied = matches!(e, WasapiError::Windows(w) if w.code().0 as u32 == ACCESS_DENIED);
+    let msg = if tag == "mic" && denied {
+        MIC_DENIED.to_string()
+    } else {
+        format!("{tag} audio: {e}")
+    };
+    eprintln!("{tag} capture failed: {msg}");
+    report(tag, Some(msg));
+}
+
+fn open_or_report(src: &Source, tag: &'static str) -> Option<Open> {
+    match open_source(src) {
+        Ok(open) => {
+            report(tag, None);
+            open
+        }
         Err(e) => {
-            fail(tag, &rec, &e);
+            fail(tag, &e);
             None
         }
-    };
+    }
+}
+
+/// One source's thread. After a failure it fills silence and reopens its own stream every 10 s, so the other
+/// sources go on undisturbed.
+fn capture(src: Source, tag: &'static str, rec: Arc<Recorder>, stop: Arc<AtomicBool>) {
+    if let Err(e) = initialize_mta().ok() {
+        eprintln!("{tag} capture: COM did not start: {e}");
+    }
+    let start = Instant::now();
+    let mut pace = Pace::default();
+    let mut open = open_or_report(&src, tag);
+    let mut tried = Instant::now();
     while !stop.load(Ordering::Relaxed) {
+        if open.is_none() && !matches!(src, Source::Silence) && tried.elapsed() >= RETRY {
+            tried = Instant::now();
+            open = open_or_report(&src, tag);
+        }
         if let Some(e) = open
             .as_ref()
             .and_then(|o| pump(o, &rec, tag, &mut pace).err())
         {
-            fail(tag, &rec, &e);
+            fail(tag, &e);
             open = None;
+            tried = Instant::now();
         }
         rec.fill(tag, pace.silence_due(start.elapsed(), RATE), RATE);
         sleep(Duration::from_millis(20));
@@ -156,7 +194,9 @@ impl Run {
     fn stop(self) {
         self.stop.store(true, Ordering::Relaxed);
         for t in self.threads {
-            let _ = t.join();
+            if t.join().is_err() {
+                eprintln!("a capture thread panicked");
+            }
         }
     }
 }
@@ -199,7 +239,7 @@ fn input_name(id: Option<&str>) -> String {
         None => default_device(Direction::Capture),
     };
     dev.and_then(|d| d.get_friendlyname().ok())
-        .unwrap_or_default()
+        .unwrap_or_else(|| "the input device".into())
 }
 
 /// The first input named like the Windows microphone array (the built-in mic on most laptops): (id, name).
@@ -228,12 +268,13 @@ fn separable() -> bool {
         pid: std::process::id(),
         include: true,
     };
-    matches!(open_source(&me), Ok(Some(_)))
+    open_source(&me)
+        .inspect_err(|e| eprintln!("app audio can't be captured on its own: {e}"))
+        .is_ok()
 }
 
 /// What a capture build was made for, to tell when the next one is due.
 struct Built {
-    at: Instant,
     capture: Option<String>,
     render: Option<String>,
     meeting: Option<u32>,
@@ -253,14 +294,12 @@ fn build(
         r.stop();
     }
     rec.finish_all();
-    rec.clear_stopped();
-    rec.reset_mic();
-    flag(CAPTURE_ERROR_FLAG, None); // the sources that fail again set it again
+    FAILED.lock().unwrap().clear(); // the sources that fail again report it again
+    flag(CAPTURE_ERROR_FLAG, None);
     println!("starting capture: {why}");
     *run = Some(Run::start(rec, sources(meeting, separable, mic)));
     println!("recording to {}", out.display());
     Built {
-        at: Instant::now(),
         capture: default_id(Direction::Capture),
         render: default_id(Direction::Render),
         meeting: meeting.map(|m| m.1),
@@ -286,8 +325,8 @@ pub(crate) fn main() {
     let mut last = Instant::now();
     let mut wall = SystemTime::now();
     // The loop wakes every 200 ms for a stop request, and checks everything else every 2 s. It rebuilds the
-    // capture when the default devices change, a source fails (at most every 10 s), the meeting app changes (checked
-    // every 10 s), the clock jumps (sleep or wake), or the mic stays silent.
+    // capture when the default devices change, the meeting app changes (checked every 10 s), the clock jumps (sleep or
+    // wake), or the mic stays silent. A failed source retries on its own.
     loop {
         sleep(Duration::from_millis(200));
         if Path::new(STOP).exists() {
@@ -325,14 +364,23 @@ pub(crate) fn main() {
         if tick.is_multiple_of(5) {
             meeting = mic::meeting();
         }
-        let input_changed = default_id(Direction::Capture) != built.capture
-            || default_id(Direction::Render) != built.render;
-        let silence = rec.mic_silence();
+        let input_changed = default_id(Direction::Capture) != built.capture;
+        let output_changed = default_id(Direction::Render) != built.render;
+        // a failed mic is not a silent one: its own thread retries it
+        let silence = if failing("mic") {
+            Duration::ZERO
+        } else {
+            rec.mic_silence()
+        };
         let mut why: Option<String> = None;
         if input_changed {
             mic_id = None; // the user picked another input: use it
             flag(FALLBACK_FLAG, None);
-            why = Some("default device changed".into());
+            why = Some("default input changed".into());
+        } else if mic_id.is_some() && failing("mic") {
+            mic_id = None; // the fallback mic is gone: back to the default input
+            flag(FALLBACK_FLAG, None);
+            why = Some("the fallback mic failed".into());
         } else if silence < Duration::from_secs(30) {
             retried = false;
             flag(SILENT_FLAG, None);
@@ -356,12 +404,12 @@ pub(crate) fn main() {
         }
         let meeting_changed = meeting.map(|m| m.1) != built.meeting;
         if why.is_none() {
-            why = if jumped {
+            why = if output_changed {
+                Some("default output changed".into())
+            } else if jumped {
                 Some("woke from sleep".into())
             } else if meeting_changed {
                 Some("meeting app changed".into())
-            } else if rec.is_stopped() && built.at.elapsed() >= Duration::from_secs(10) {
-                Some("retrying a failed capture".into())
             } else {
                 None
             };
