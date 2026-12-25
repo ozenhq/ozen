@@ -1,8 +1,18 @@
 //! The recorder's crate root (the `rec` target in Cargo.toml). On macOS the recorder is bin/rec/main.rs, loaded
-//! here as the module `app`.
+//! here as the module `app`. Elsewhere it says so, but its tests still build the chunk writer and the cutter.
 #[cfg(target_os = "macos")]
 #[path = "../bin/rec/main.rs"]
 mod app;
+
+#[cfg(all(test, not(target_os = "macos")))]
+#[allow(dead_code)] // only the chunk writer's tests use these here
+#[path = "../bin/rec/cut.rs"]
+mod cut;
+
+#[cfg(all(test, not(target_os = "macos")))]
+#[allow(dead_code)]
+#[path = "../bin/rec/chunks.rs"]
+mod chunks;
 
 #[cfg(not(target_os = "macos"))]
 #[path = "../error.rs"]

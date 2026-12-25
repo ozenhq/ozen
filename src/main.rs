@@ -24,6 +24,10 @@ mod last_speaker;
 mod lines_lock;
 mod low_disk_alert;
 mod mcp;
+// The Windows recorder and `ozen mic` use it; elsewhere it is built only for its tests.
+#[cfg(any(windows, test))]
+#[allow(dead_code)]
+mod meeting_apps;
 mod meetings;
 mod merge;
 #[cfg(target_os = "macos")]
@@ -893,6 +897,16 @@ fn main() {
         }
     }
 }
+
+// The recorder's chunk writer, so a test can write a chunk and read it back (transcribe_io_tests.rs).
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "bin/rec/chunks.rs"]
+mod chunks;
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "bin/rec/cut.rs"]
+mod cut;
 
 #[cfg(test)]
 #[path = "main_tests.rs"]

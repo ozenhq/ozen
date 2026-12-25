@@ -4,22 +4,25 @@
 //!   mic   = your microphone, transcribed unless it is just echo of call/local audio
 //!   local = every other app (e.g. a video, `say`), used only for echo detection. Speak Selection's
 //!           system voice isn't captured by ScreenCaptureKit, so it isn't here.
+#[allow(dead_code)] // Pace, fill and STOP are the Windows recorder's
+mod chunks;
+mod cut;
+
+use chunks::{
+    CAPTURE_ERROR_FLAG, FALLBACK_FLAG, NO_DISPLAY_FLAG, Recorder, SILENT_FLAG, checkout_gone, flag,
+    publish_partials,
+};
 use screencapturekit::error::SCStreamErrorCode;
 use screencapturekit::prelude::*;
 use screencapturekit::stream::delegate_trait::SCStreamDelegateTrait;
-use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::BufWriter;
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::PathBuf;
 use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-mod cut;
-
-const CHUNK: Duration = Duration::from_secs(31); // silence, then talk; if the sources that decide the cut went quiet for good
 const MEETING_APPS: [&str; 7] = [
     "us.zoom.xos",
     "com.google.Chrome",
@@ -31,188 +34,40 @@ const MEETING_APPS: [&str; 7] = [
 ];
 // ponytail: CoreAudio's UID for the Mac's own mic; a Mac without one just never falls back.
 const BUILT_IN_MIC: &str = "BuiltInMicrophoneDevice";
-// Flags in the working directory that `ozen health` turns into menu bar warnings.
-const SILENT_FLAG: &str = "mic-silent";
-const FALLBACK_FLAG: &str = "mic-fallback";
-const NO_DISPLAY_FLAG: &str = "no-display";
-const CAPTURE_ERROR_FLAG: &str = "capture-error"; // a rebuild failed; holds the error while retrying
 
-type Wav = hound::WavWriter<BufWriter<File>>;
-
-struct Chunk {
-    wav: Wav,
-    path: PathBuf,
-    start: Instant,
-    number: u64, // cut::Cuts::chunk when it started
+/// Hands one ScreenCaptureKit buffer to the recorder. Only 32-bit float and 16-bit samples are worth guessing at.
+fn write_sample(rec: &Recorder, sample: &CMSampleBuffer, tag: &'static str) {
+    let Some(fd) = sample.format_description() else {
+        return;
+    };
+    let (Some(rate), Some(channels)) = (fd.audio_sample_rate(), fd.audio_channel_count()) else {
+        return;
+    };
+    let Ok(list) = sample.audio_buffer_list() else {
+        return;
+    };
+    let buffers: Vec<&[u8]> = list
+        .iter()
+        .map(screencapturekit::AudioBuffer::data)
+        .collect();
+    let float = fd.audio_is_float();
+    let bits = fd.audio_bits_per_channel().unwrap_or(32) as u16;
+    if !(float && bits == 32 || !float && bits == 16) {
+        return; // ScreenCaptureKit delivers 32-bit float; anything else isn't worth guessing at
+    }
+    rec.write(tag, &buffers, rate as u32, channels as u16, float, bits);
 }
 
-struct State {
-    files: HashMap<&'static str, Chunk>,
-    last_mic: Instant, // the mic delivers buffers continuously (silence too), so a gap means it died
-    last_mic_sound: Instant, // a real mic always has a noise floor; all-zero samples mean a dead input (e.g. AirPods)
-    stopped: bool, // capture stopped by itself (display slept/locked, interrupted); the loop rebuilds
-}
-
-struct Recorder {
-    audio_tag: &'static str,
-    out: PathBuf,
-    tmp: PathBuf,
-    state: Mutex<State>,
-    cuts: Arc<Mutex<cut::Cuts>>, // shared: every source ends its chunks together
-    clock: Instant,
-}
-
-impl Recorder {
-    fn new(audio_tag: &'static str, out: &Path, cuts: &Arc<Mutex<cut::Cuts>>) -> Arc<Self> {
-        let now = Instant::now();
-        Arc::new(Recorder {
-            audio_tag,
-            out: out.to_path_buf(),
-            tmp: out.join(".partial"),
-            state: Mutex::new(State {
-                files: HashMap::new(),
-                last_mic: now,
-                last_mic_sound: now,
-                stopped: false,
-            }),
-            cuts: cuts.clone(),
-            clock: now,
-        })
-    }
-
-    fn write(&self, sample: &CMSampleBuffer, tag: &'static str) {
-        let Some(fd) = sample.format_description() else {
-            return;
-        };
-        let (Some(rate), Some(channels)) = (fd.audio_sample_rate(), fd.audio_channel_count())
-        else {
-            return;
-        };
-        let Ok(list) = sample.audio_buffer_list() else {
-            return;
-        };
-        let buffers: Vec<&[u8]> = list
-            .iter()
-            .map(screencapturekit::AudioBuffer::data)
-            .collect();
-        let float = fd.audio_is_float();
-        let bits = fd.audio_bits_per_channel().unwrap_or(32) as u16;
-        if !(float && bits == 32 || !float && bits == 16) {
-            return; // ScreenCaptureKit delivers 32-bit float; anything else isn't worth guessing at
-        }
-        let number = {
-            let mut cuts = self.cuts.lock().unwrap();
-            if tag != "local" {
-                let loudest = buffers.iter().map(|b| cut::level(b, float));
-                let now = self.clock.elapsed().as_secs_f64();
-                cuts.hear(tag == "mic", loudest.fold(0.0, f32::max), now);
-            }
-            cuts.chunk
-        };
-        let mut st = self.state.lock().unwrap();
-        if tag == "mic" && buffers.iter().any(|b| b.iter().any(|&x| x != 0)) {
-            st.last_mic_sound = Instant::now();
-        }
-        if st
-            .files
-            .get(tag)
-            .is_some_and(|c| c.number != number || c.start.elapsed() >= CHUNK)
-        {
-            self.finish(&mut st, tag);
-        }
-        if !st.files.contains_key(tag) {
-            let ms = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            let path = self.tmp.join(format!("{ms}-{tag}.wav"));
-            let spec = hound::WavSpec {
-                channels: channels as u16,
-                sample_rate: rate as u32,
-                bits_per_sample: bits,
-                sample_format: if float {
-                    hound::SampleFormat::Float
-                } else {
-                    hound::SampleFormat::Int
-                },
-            };
-            let Ok(wav) = hound::WavWriter::create(&path, spec) else {
-                return;
-            };
-            st.files.insert(
-                tag,
-                Chunk {
-                    wav,
-                    path,
-                    start: Instant::now(),
-                    number,
-                },
-            );
-        }
-        let wav = &mut st.files.get_mut(tag).unwrap().wav;
-        // One buffer = mono or interleaved; several = one per channel, interleaved here.
-        let width = (bits / 8) as usize;
-        let frames = buffers.iter().map(|b| b.len() / width).min().unwrap_or(0);
-        for i in 0..frames {
-            for b in &buffers {
-                let s = &b[i * width..(i + 1) * width];
-                let _ = if float {
-                    wav.write_sample(f32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-                } else {
-                    wav.write_sample(i16::from_le_bytes([s[0], s[1]]))
-                };
-            }
-        }
-    }
-
-    // Finalizing the WAV writes its header; then publish it atomically.
-    fn finish(&self, st: &mut State, tag: &str) {
-        if let Some(c) = st.files.remove(tag)
-            && c.wav.finalize().is_ok()
-        {
-            let _ = fs::rename(&c.path, self.out.join(c.path.file_name().unwrap()));
-        }
-    }
-
-    fn finish_all(&self) {
-        let mut st = self.state.lock().unwrap();
-        let tags: Vec<&'static str> = st.files.keys().copied().collect();
-        for t in tags {
-            self.finish(&mut st, t);
-        }
-    }
-
-    fn mic_age(&self) -> Duration {
-        self.state.lock().unwrap().last_mic.elapsed()
-    }
-    fn mic_silence(&self) -> Duration {
-        self.state.lock().unwrap().last_mic_sound.elapsed()
-    }
-    fn reset_mic(&self) {
-        self.state.lock().unwrap().last_mic = Instant::now();
-    }
-    fn reset_silence(&self) {
-        self.state.lock().unwrap().last_mic_sound = Instant::now();
-    }
-    fn is_stopped(&self) -> bool {
-        self.state.lock().unwrap().stopped
-    }
-    fn clear_stopped(&self) {
-        self.state.lock().unwrap().stopped = false;
-    }
-}
-
-struct Output(Arc<Recorder>);
+/// One stream's audio, written under `.1`: "call", "local", or "mic" for the microphone.
+struct Output(Arc<Recorder>, &'static str);
 
 impl SCStreamOutputTrait for Output {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, of_type: SCStreamOutputType) {
-        match of_type {
-            SCStreamOutputType::Audio => self.0.write(&sample, self.0.audio_tag),
-            SCStreamOutputType::Microphone => {
-                self.0.state.lock().unwrap().last_mic = Instant::now();
-                self.0.write(&sample, "mic");
-            }
-            SCStreamOutputType::Screen => {}
+        if matches!(of_type, SCStreamOutputType::Microphone) {
+            self.0.reset_mic(); // the mic is alive, even when its buffer is not one we write
+        }
+        if !matches!(of_type, SCStreamOutputType::Screen) {
+            write_sample(&self.0, &sample, self.1);
         }
     }
 }
@@ -222,7 +77,7 @@ struct Delegate(Arc<Recorder>);
 impl SCStreamDelegateTrait for Delegate {
     fn did_stop_with_error(&self, error: SCError) {
         eprintln!("stream stopped: {error}");
-        self.0.state.lock().unwrap().stopped = true;
+        self.0.set_stopped();
     }
 }
 
@@ -278,17 +133,6 @@ fn config(mic: Option<&Option<String>>) -> Result<SCStreamConfiguration, SCError
     Ok(cfg)
 }
 
-fn flag(name: &str, contents: Option<&str>) {
-    match contents {
-        Some(c) => {
-            let _ = fs::write(name, c);
-        }
-        None => {
-            let _ = fs::remove_file(name);
-        }
-    }
-}
-
 struct Capture {
     call: Arc<Recorder>,
     local: Arc<Recorder>,
@@ -318,14 +162,20 @@ impl Capture {
             &config(Some(&self.mic_device))?,
             Delegate(self.call.clone()),
         )?;
-        call.add_output_handler(Output(self.call.clone()), SCStreamOutputType::Audio)?;
-        call.add_output_handler(Output(self.call.clone()), SCStreamOutputType::Microphone)?;
+        call.add_output_handler(Output(self.call.clone(), "call"), SCStreamOutputType::Audio)?;
+        call.add_output_handler(
+            Output(self.call.clone(), "mic"),
+            SCStreamOutputType::Microphone,
+        )?;
         let mut local = SCStream::new_with_delegate(
             &local_filter,
             &config(None)?,
             Delegate(self.local.clone()),
         )?;
-        local.add_output_handler(Output(self.local.clone()), SCStreamOutputType::Audio)?;
+        local.add_output_handler(
+            Output(self.local.clone(), "local"),
+            SCStreamOutputType::Audio,
+        )?;
         call.start_capture()?;
         local.start_capture()?;
         self.streams = vec![call, local];
@@ -365,30 +215,6 @@ fn fatal(e: SCError) -> ! {
     exit(1);
 }
 
-/// A recorder killed hard leaves its in-progress chunks in .partial. ffmpeg (the transcriber's loader)
-/// reads them in full without the final header sizes, so publish them instead of losing that audio.
-/// One killed before its first 8KB write-buffer flush is empty (under ~20ms of audio, header included):
-/// ffmpeg can't open it and the transcriber logged it as a failed chunk, so drop it instead.
-fn publish_partials(out: &Path) {
-    for e in fs::read_dir(out.join(".partial"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        if e.metadata().is_ok_and(|m| m.len() == 0) {
-            let _ = fs::remove_file(e.path());
-        } else {
-            let _ = fs::rename(e.path(), out.join(e.file_name()));
-        }
-    }
-}
-
-/// The checkout was deleted under a running recorder (a removed worktree): chunks would go nowhere and no `ozen`
-/// command could find or stop it (they match by checkout). Only "not found": a flaky volume's I/O error isn't.
-fn checkout_gone(out: &Path) -> bool {
-    fs::metadata(out.join(".partial")).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-}
-
 pub(crate) fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "chunks".into()));
     fs::create_dir_all(out.join(".partial")).expect("create chunk dir");
@@ -400,8 +226,8 @@ pub(crate) fn main() {
     flag(FALLBACK_FLAG, None);
     let cuts = Arc::new(Mutex::new(cut::Cuts::new()));
     let mut cap = Capture {
-        call: Recorder::new("call", &out, &cuts),
-        local: Recorder::new("local", &out, &cuts),
+        call: Recorder::new(&out, &cuts),
+        local: Recorder::new(&out, &cuts),
         streams: vec![],
         mic_device: None,
     };
