@@ -94,7 +94,7 @@ summary { cursor: pointer; }
   let last = null; // the last state the page showed
   let models = ''; // the model menu's last JSON: rebuilt only when it changes
   let lastDay = '';
-  const shown = new Set(); // ids of the lines in the list: new lines are appended, shown ones are kept
+  const shown = new Map(); // id -> the line's item: new lines are appended, a changed one (tag, fix) is redrawn
 
   const api = (path, method, body) => {
     const opt = { method: method || 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + token } };
@@ -117,35 +117,45 @@ summary { cursor: pointer; }
     $('server-submit').disabled = pending.has('server');
   };
 
+  // Writes the line into its item only when it changed, so the live region stays quiet otherwise.
+  const draw = (li, line) => {
+    const key = JSON.stringify(line);
+    if (li.dataset.key === key) return;
+    li.dataset.key = key;
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const time = document.createElement('time');
+    time.textContent = line.time;
+    const who = document.createElement('span');
+    who.textContent = line.speaker + (line.mark ? ' ' + line.mark : '');
+    meta.append(time, who);
+    const text = document.createElement('p');
+    text.dir = line.rtl ? 'rtl' : 'ltr';
+    text.textContent = line.text;
+    li.replaceChildren(meta, text);
+  };
+
   const lines = (rows) => {
     const list = $('lines');
     for (const line of rows) {
-      if (shown.has(line.id)) continue;
-      shown.add(line.id);
-      if (line.day !== lastDay) {
-        const h = document.createElement('li');
-        h.className = 'day';
-        h.textContent = line.day;
-        list.append(h);
-        lastDay = line.day;
+      let li = shown.get(line.id);
+      if (!li) {
+        if (line.day !== lastDay) {
+          const h = document.createElement('li');
+          h.className = 'day';
+          h.textContent = line.day;
+          list.append(h);
+          lastDay = line.day;
+        }
+        li = document.createElement('li');
+        li.className = 'line';
+        li.dataset.id = line.id;
+        shown.set(line.id, li);
+        list.append(li);
       }
-      const li = document.createElement('li');
-      li.className = 'line';
-      li.dataset.id = line.id;
-      const meta = document.createElement('div');
-      meta.className = 'meta';
-      const time = document.createElement('time');
-      time.textContent = line.time;
-      const who = document.createElement('span');
-      who.textContent = line.speaker + (line.mark ? ' ' + line.mark : '');
-      meta.append(time, who);
-      const text = document.createElement('p');
-      text.dir = line.rtl ? 'rtl' : 'ltr';
-      text.textContent = line.text;
-      li.append(meta, text);
-      list.append(li);
+      draw(li, line);
     }
-    $('empty').hidden = rows.length > 0 || shown.size > 0;
+    $('empty').hidden = shown.size > 0;
   };
 
   const show = (s) => {
