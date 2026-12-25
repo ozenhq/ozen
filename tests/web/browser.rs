@@ -1,7 +1,7 @@
 //! The panel in a real browser: the page, the keyboard, phone width, a model pick, Start, and the error text.
 use crate::support::{App, chosen, fixture, folder};
+use headless_chrome::protocol::cdp::Emulation::SetDeviceMetricsOverride;
 use headless_chrome::protocol::cdp::Page::CaptureScreenshotFormatOption;
-use headless_chrome::types::Bounds;
 use headless_chrome::{Browser, LaunchOptions, Tab};
 use serde_json::Value;
 use std::fs;
@@ -55,12 +55,23 @@ fn screenshot(tab: &Tab, name: &str) {
     }
 }
 
-fn set_width(tab: &Tab, width: f64) {
-    tab.set_bounds(Bounds::Normal {
-        left: None,
-        top: None,
-        width: Some(width),
-        height: Some(800.0),
+/// Emulates the viewport: a real window cannot be as narrow as a phone on Windows.
+fn set_width(tab: &Tab, width: u32) {
+    tab.call_method(SetDeviceMetricsOverride {
+        width,
+        height: 800,
+        device_scale_factor: 1.0,
+        mobile: false,
+        scale: None,
+        screen_width: None,
+        screen_height: None,
+        position_x: None,
+        position_y: None,
+        dont_set_visible_size: None,
+        screen_orientation: None,
+        viewport: None,
+        display_feature: None,
+        device_posture: None,
     })
     .expect("resize");
     wait_for(
@@ -131,7 +142,7 @@ fn panel_in_a_browser() {
 
     // Desktop, then phone width: no horizontal scroll, Stop still on screen.
     screenshot(&tab, "desktop-1000.png");
-    set_width(&tab, 360.0);
+    set_width(&tab, 360);
     wait_for(
         &tab,
         "the phone layout",
@@ -174,6 +185,14 @@ fn panel_in_a_browser() {
     assert_eq!(
         eval(&tab, "document.getElementById('status').textContent"),
         "Stopped"
+    );
+
+    // A line fixed after it was shown is redrawn in place.
+    fs::write(dir.path().join("fixes.json"), r#"{"l499":"corrected words"}"#).expect("fix");
+    wait_for(
+        &tab,
+        "the corrected text",
+        "document.querySelector('#lines li[data-id=\"l499\"] p').textContent === 'corrected words'",
     );
 
     // The server goes away: the page says so.
