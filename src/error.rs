@@ -76,6 +76,7 @@ pub enum BadServer {
     NotUrl(String, url::ParseError),
     Scheme(String),
     UserInfo,
+    Query,
     ModelName,
     NameWithoutUrl,
     NoneSaved,
@@ -92,6 +93,7 @@ impl fmt::Display for BadServer {
             Self::UserInfo => f.write_str(
                 "the server URL must not hold a user name or password; the key goes in OZEN_STT_KEY",
             ),
+            Self::Query => f.write_str("the server URL must not hold a `?` or `#` part"),
             Self::ModelName => f.write_str("the model name must be one word"),
             Self::NameWithoutUrl => f.write_str("a model name goes with a server URL"),
             Self::NoneSaved => f.write_str("no server saved: run ozen model <url> [name] first"),

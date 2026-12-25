@@ -130,21 +130,18 @@ fn a_remote_plain_http_server_is_refused_with_a_key_and_warned_without() {
 }
 
 #[test]
-fn answers_split_into_retry_and_skip() {
-    let codes = [401, 403, 404, 429, 500, 503, 400, 413];
+fn every_error_status_keeps_the_clip() {
+    let codes = [400, 401, 403, 404, 413, 415, 422, 429, 500, 503];
     let answers: Vec<(u16, &str)> = codes.iter().map(|&c| (c, "")).collect();
     let (url, seen) = stub(&answers);
     let s = Server::new(&url, None).unwrap();
-    let got: Vec<bool> = codes
-        .iter()
-        .map(|_| match s.transcribe(&clip(), None) {
-            Err(Error::Retry(_)) => true,
-            Err(Error::Skip(_)) => false,
-            Ok(t) => panic!("unexpected text {t:?}"),
-        })
-        .collect();
+    for c in codes {
+        assert!(
+            matches!(s.transcribe(&clip(), None), Err(Error::Retry(_))),
+            "{c}"
+        );
+    }
     seen.join().unwrap();
-    assert_eq!(got, [true, true, true, true, true, true, false, false]);
 }
 
 #[test]
@@ -168,11 +165,11 @@ fn a_retry_then_an_answer_is_a_success() {
 }
 
 #[test]
-fn a_bad_answer_drops_the_clip() {
+fn a_bad_answer_keeps_the_clip() {
     let (url, seen) = stub(&[(200, "not json"), (200, "{}")]);
     let s = Server::new(&url, None).unwrap();
     for _ in 0..2 {
-        assert!(matches!(s.transcribe(&clip(), None), Err(Error::Skip(_))));
+        assert!(matches!(s.transcribe(&clip(), None), Err(Error::Retry(_))));
     }
     seen.join().unwrap();
 }
@@ -184,6 +181,7 @@ fn the_url_and_name_are_checked_and_saved_as_one_line() {
     assert!(Server::new("http://stt.example.com/v1 x", None).is_err());
     assert!(Server::new("https://stt.example.com", Some("a b")).is_err());
     assert!(Server::new("https://stt.example.com", Some("")).is_err());
+    assert!(Server::new("https://stt.example.com/v1?key=x", None).is_err());
     let s = Server::new("https://stt.example.com/v1/", Some("large-v3")).unwrap();
     assert_eq!(s.line(), "https://stt.example.com/v1 large-v3");
     assert_eq!(Server::from_line(&s.line()), Ok(s));

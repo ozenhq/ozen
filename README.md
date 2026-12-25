@@ -116,7 +116,7 @@ server you set (see the speech model below) receives audio.
   back to the saved one, and `ozen model whisper` (or any local model) switches away. An API key goes in `OZEN_STT_KEY`;
   ozen never writes it to a file, and it is sent only over `https://` or to `localhost`. An app started from Finder
   does not see your shell's variables: run `launchctl setenv OZEN_STT_KEY <key>`, then restart ozen. While the server
-  is down or refuses a clip (401, 403, 404, 429, 5xx, or no answer), ozen keeps the chunks and retries every 10 seconds;
+  is down, answers with an error or answers without text, ozen keeps the chunks and retries every 10 seconds;
   `ozen health` says so. `ozen process` waits until the server or the choice changes. `ozen stop` still ends after its
   drain limit, and the chunks wait in `chunks/`.
 - **Timeline view.** Switch the panel to **Timeline** for the latest meeting (10 minutes of silence ends one, as in

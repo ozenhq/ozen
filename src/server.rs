@@ -19,7 +19,8 @@ pub struct Server {
     name: Option<String>,
 }
 
-/// A failed request. `Retry` keeps the clip for another try; `Skip` drops it, as any decode error does.
+/// A failed decode. `Retry` keeps the clip for another try: every failed request is one. `Skip` drops it, as any
+/// local decode error does; it is never a server's answer.
 #[derive(Debug, PartialEq)]
 pub enum Error {
     Retry(String),
@@ -47,6 +48,9 @@ impl Server {
         }
         if !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(BadServer::UserInfo);
+        }
+        if parsed.query().is_some() || parsed.fragment().is_some() {
+            return Err(BadServer::Query);
         }
         if name.is_some_and(|n| n.is_empty() || n.contains(char::is_whitespace)) {
             return Err(BadServer::ModelName);
@@ -130,11 +134,11 @@ impl Server {
             .read_to_string()
             .map_err(|e| Error::Retry(format!("no answer: {e}")))?;
         let answer: Value = serde_json::from_str(&text)
-            .map_err(|e| Error::Skip(format!("answer is not JSON: {e}")))?;
+            .map_err(|e| Error::Retry(format!("answer is not JSON: {e}")))?;
         answer["text"]
             .as_str()
             .map(|t| t.trim().to_string())
-            .ok_or_else(|| Error::Skip("answer has no text".into()))
+            .ok_or_else(|| Error::Retry("answer has no text".into()))
     }
 
     /// The multipart body: the clip as `file`, and `model` when a name is set.
@@ -184,12 +188,9 @@ fn boundary() -> Result<String, String> {
     Ok(format!("ozen{}", data_encoding::HEXLOWER.encode(&b)))
 }
 
-/// Connection errors, 401, 403, 404, 429 and 5xx keep the clip. Any other 4xx drops it.
+/// Every failed request keeps the clip: a wrong URL, key or model name must never delete audio.
 fn classify(e: ureq::Error) -> Error {
     match e {
-        ureq::Error::StatusCode(c @ 400..=499) if !matches!(c, 401 | 403 | 404 | 429) => {
-            Error::Skip(format!("server said {c}"))
-        }
         ureq::Error::StatusCode(c) => Error::Retry(format!("server said {c}")),
         e => Error::Retry(format!("no answer: {e}")),
     }
