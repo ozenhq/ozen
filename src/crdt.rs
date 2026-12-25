@@ -193,19 +193,18 @@ pub fn write_map(path: &str, live: &Row) -> Result<(), String> {
     )
 }
 
-/// Replace the file at `path` so that a crash at any moment leaves the old file or the new one, never a
-/// truncated one: these files are the only copy of the user's data (the sync relay keeps none). Writes a
-/// temp file beside it, fsyncs it (F_FULLFSYNC on macOS), then renames it over. A killed writer can leave
-/// its temp file (`.<name>.<random>.tmp`) behind, never a half-written `path`; the next write of the same
-/// file removes such leftovers once they're a minute old (a younger one may be another writer's, mid-write).
+/// Replace the file at `path` so that a crash at any moment leaves the old file or the new one, never a truncated
+/// one: these files are the only copy of the user's data (the sync relay keeps none). Writes a temp file beside it,
+/// fsyncs it (F_FULLFSYNC on macOS), then renames it over. A killed writer can leave its temp file
+/// (`.<name>.<random>.tmp`), never a half-written `path`; the next write of the file removes such leftovers once
+/// they're a minute old (a younger one may be another writer's, mid-write).
 pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), String> {
     write_atomic_then(path, bytes, |_| Ok(Some(()))).map(|_| ())
 }
 
-/// `write_atomic` in two steps, for a big file others append to under a lock: `bytes` are written and
-/// synced first, then `last` gets the temp file (to take the lock and add what was appended meanwhile,
-/// synced here again). The temp file replaces `path` only when `last` returns Some, and that value is
-/// returned after the rename, so a lock it holds covers the swap; None leaves `path` as it was.
+/// `write_atomic` in two steps, for a big file others append to under a lock: `bytes` are written and synced
+/// first, then `last` gets the temp file (to lock and add what was appended meanwhile, synced here again). It
+/// replaces `path` only when `last` returns Some, returned after the rename so its lock covers the swap.
 pub fn write_atomic_then<T>(
     path: &str,
     bytes: &[u8],
@@ -238,7 +237,7 @@ pub fn write_atomic_then<T>(
     if f.as_file().metadata().map_err(err)?.len() != len {
         f.as_file().sync_all().map_err(err)?; // what `last` added
     }
-    f.persist(p).map_err(|e| err(e.error))?;
+    fs::rename(f.into_temp_path(), p).map_err(err)?; // Windows refuses `persist` over an open file
     #[cfg(unix)] // Windows cannot open a folder as a file, so it cannot sync one
     fs::File::open(dir)
         .and_then(|d| d.sync_all())

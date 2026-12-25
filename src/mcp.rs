@@ -787,6 +787,7 @@ mod tests {
         );
         assert_eq!((&edited["text"], edited["v"].is_u64()), (&json!("b"), true));
         assert!(!is_note(&rows()[0]) && is_note(&rows()[1]));
+        std::env::set_current_dir(std::env::temp_dir()).unwrap(); // Windows keeps the current folder in use
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -810,6 +811,7 @@ mod tests {
         assert_eq!(flags(), [false, false]); // no junk.json yet
         fs::write(JUNK, r#"["b"]"#).unwrap();
         assert_eq!(flags(), [false, true]);
+        std::env::set_current_dir(std::env::temp_dir()).unwrap(); // Windows keeps the current folder in use
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -828,6 +830,7 @@ mod tests {
         drop(held);
         writer.join().unwrap().unwrap();
         assert_eq!(fs::read_to_string(LINES).unwrap(), "new\n{}\n");
+        std::env::set_current_dir(std::env::temp_dir()).unwrap(); // Windows keeps the current folder in use
         fs::remove_dir_all(&dir).unwrap();
     }
 }
