@@ -1,6 +1,7 @@
 //! The Windows recorder's capture streams: one thread per source, which writes what it gets as chunks, fills silence
 //! while it gets nothing, and reopens its own stream after a failure.
 use super::chunks::{CAPTURE_ERROR_FLAG, Pace, Recorder, flag};
+use super::error::CaptureError;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,8 +14,6 @@ use wasapi::{
 
 const RATE: u32 = 48000;
 const ACCESS_DENIED: u32 = 0x8007_0005;
-const MIC_DENIED: &str =
-    "microphone access is off: allow it in Settings > Privacy & security > Microphone";
 
 /// What a source captures. `Silence` opens nothing: it writes zeros, paced by the wall clock.
 pub enum Source {
@@ -90,9 +89,15 @@ const RETRY: Duration = Duration::from_secs(10);
 fn report(tag: &'static str, error: Option<String>) {
     let mut failed = FAILED.lock().unwrap();
     match error {
-        Some(e) => failed.insert(tag, e),
-        None => failed.remove(tag),
-    };
+        Some(e) => {
+            failed.insert(tag, e);
+        }
+        None => {
+            if failed.remove(tag).is_some() {
+                println!("{tag} capture works again");
+            }
+        }
+    }
     let text = failed.values().cloned().collect::<Vec<_>>().join("; ");
     flag(
         CAPTURE_ERROR_FLAG,
@@ -108,9 +113,9 @@ pub fn failing(tag: &str) -> bool {
 fn fail(tag: &'static str, e: &WasapiError) {
     let denied = matches!(e, WasapiError::Windows(w) if w.code().0 as u32 == ACCESS_DENIED);
     let msg = if tag == "mic" && denied {
-        MIC_DENIED.to_string()
+        CaptureError::MicDenied.to_string()
     } else {
-        format!("{tag} audio: {e}")
+        CaptureError::Source(tag, e.to_string()).to_string()
     };
     eprintln!("{tag} capture failed: {msg}");
     report(tag, Some(msg));
@@ -183,5 +188,10 @@ impl Run {
                 eprintln!("a capture thread panicked");
             }
         }
+    }
+
+    /// A thread that ended by itself: its source records nothing until the next build.
+    pub fn dead(&self) -> bool {
+        self.threads.iter().any(JoinHandle::is_finished)
     }
 }

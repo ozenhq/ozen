@@ -156,17 +156,31 @@ fn app_of(bundle: &str) -> Option<&'static str> {
         .map(|(_, app)| *app)
 }
 
+/// Logs `msg` the first time only: detection runs every few seconds.
+#[cfg(windows)]
+pub fn log_once(msg: String) {
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    if SEEN.lock().unwrap().insert(msg.clone()) {
+        eprintln!("{msg}");
+    }
+}
+
 /// The processes with an active capture session on any input device: the ones using a microphone now.
 #[cfg(windows)]
 fn capturing_pids() -> Vec<u32> {
     use wasapi::{DeviceEnumerator, Direction, SessionState};
-    let _ = wasapi::initialize_mta();
+    if let Err(e) = wasapi::initialize_mta().ok() {
+        log_once(format!("COM did not start: {e}"));
+    }
     let mut pids = vec![];
     let devices = DeviceEnumerator::new().and_then(|e| e.get_device_collection(Direction::Capture));
     let devices = match devices {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("can't list microphones, so meeting detection is off: {e}");
+            log_once(format!(
+                "can't list microphones, so meeting detection is off: {e}"
+            ));
             return pids;
         }
     };
@@ -176,6 +190,7 @@ fn capturing_pids() -> Vec<u32> {
             .and_then(|d| d.get_iaudiosessionmanager())
             .and_then(|m| m.get_audiosessionenumerator())
         else {
+            log_once("a microphone's sessions can't be read, so a meeting on it is missed".into());
             continue;
         };
         for j in 0..sessions.get_count().unwrap_or(0) {
