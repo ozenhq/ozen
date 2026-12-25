@@ -10,7 +10,8 @@ use serde_json::Value;
 pub(super) const NOTE: &str = concat!(
     "Whisper writes punctuation. Fast hears Hebrew and English together and uses much less of your Mac, but writes ",
     "no punctuation or capital letters. My voice is Fast trained on your recordings. A change takes effect in a few ",
-    "seconds, mid-recording too. The first use of a model downloads it (2 to 3 GB)."
+    "seconds, mid-recording too. The first use of a model downloads it (2 to 3 GB). A speech server you set ",
+    "receives the audio of each clip."
 );
 
 /// The label and the menu. Picking an item sends `action` to `target`.

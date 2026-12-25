@@ -25,6 +25,7 @@ mic-fallback
 .low-priority
 .model
 .model-error
+.model-server
 *.png
 lines.jsonl
 junk.json

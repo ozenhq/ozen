@@ -35,6 +35,7 @@ mod places;
 mod platform;
 mod procs;
 mod separate;
+mod server;
 mod sync;
 mod tag_menu;
 mod text;
@@ -69,9 +70,11 @@ mic, open, app, bar, dmg, the location in place/places, sync keys and pairing, a
   priority [low|normal]
                 low runs the transcriber at macOS background priority (it yields CPU, disk and GPU to other
                 apps, so the transcript can lag), now and on every start; no argument prints the current one
-  model [whisper|fast|mine]
+  model [whisper|fast|mine|server|URL [NAME]]
                 the speech-to-text model: whisper writes punctuation, fast is much faster, mine is fast trained on
-                your voice (models/fast/mine.safetensors); no argument prints the current one
+                your voice (models/fast/mine.safetensors). URL (http or https) is a server with an OpenAI-compatible
+                transcription API: your audio goes to it. NAME is its model; OZEN_STT_KEY is its API key. `server`
+                picks the saved one. No argument prints the current one
   models        JSON: the panel's Model menu
   status        prints recording | paused | stopping | processing | stopped
   look [N]      screenshot to screen-small.png and print the last N transcript lines (default 40)
@@ -389,7 +392,11 @@ fn main() {
                 spawn_detached(cmd(REC_BIN).arg("chunks"), log().into(), log().into());
             }
         }
-        "model" => match hearing::choose(Path::new(""), std::env::args().nth(2).as_deref()) {
+        "model" => match hearing::choose(
+            Path::new(""),
+            std::env::args().nth(2).as_deref(),
+            std::env::args().nth(3).as_deref(),
+        ) {
             Ok(m) => println!("{}", m.id()),
             Err(e) => {
                 eprintln!("{e}");
