@@ -176,7 +176,8 @@ pub(crate) const TEST_PASSWORD: &str = "ozen-test";
 
 /// Off macOS there is no Keychain, so no key can be kept: sync says so instead of keeping it in a file.
 #[cfg(not(target_os = "macos"))]
-const NO_KEYCHAIN: &str = "the Keychain is macOS only: sync keys can't be kept on this system yet";
+const NO_KEYCHAIN: crate::error::Unsupported =
+    crate::error::Unsupported("keeping sync keys (it uses the Keychain)");
 
 /// The raw item under Keychain service `service` (tests use a throwaway one).
 #[cfg(target_os = "macos")]

@@ -67,8 +67,8 @@ pub fn signal(sig: Signal, pattern: &str) {
     let re = Regex::new(pattern).expect("process pattern");
     for p in matching(sys.processes(), &re, &here()) {
         // Windows can only kill outright: any signal it lacks becomes a kill
-        if p.kill_with(sig).is_none() {
-            p.kill();
+        if p.kill_with(sig).is_none() && !p.kill() {
+            eprintln!("could not stop process {}", p.pid());
         }
     }
 }

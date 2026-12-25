@@ -46,6 +46,7 @@ pub(crate) fn open_lines() -> std::io::Result<Locked> {
 /// Free bytes on the disk holding `path`, from `df -k`. Windows has no df: no free-space check there.
 pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     if !cfg!(unix) {
+        crate::low_disk_alert::no_check();
         return None;
     }
     let out = crate::cmd("df").arg("-k").arg(path).output().ok()?;

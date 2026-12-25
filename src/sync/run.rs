@@ -228,7 +228,7 @@ fn background() -> std::io::Result<()> {
 fn background() -> std::io::Result<()> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
-        "background priority is macOS only, not supported on this system yet",
+        crate::error::Unsupported("background priority"),
     ))
 }
 

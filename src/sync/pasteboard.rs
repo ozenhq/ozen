@@ -45,7 +45,7 @@ pub fn forget_on(pb: &NSPasteboard, count: isize) -> bool {
 /// Off macOS there is no clipboard for the code: pairing stops here.
 #[cfg(not(target_os = "macos"))]
 pub fn put(_code: &str) -> Result<isize, String> {
-    Err("pairing needs the macOS clipboard: not supported on this system yet".into())
+    Err(crate::error::Unsupported("pairing (it uses the macOS clipboard)").into())
 }
 
 /// Off macOS there is no clipboard to clear.
