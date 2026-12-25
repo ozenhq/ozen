@@ -66,7 +66,7 @@ impl Model {
     fn available(self, dir: &Path) -> bool {
         match self {
             Model::Mine => dir.join(MINE).exists(),
-            Model::Server => dir.join(SERVER).exists(),
+            Model::Server => Server::from_line(&saved(dir)).is_ok(),
             _ => true,
         }
     }

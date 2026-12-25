@@ -49,6 +49,14 @@ fn a_new_choice_clears_the_old_problem() {
 }
 
 #[test]
+fn a_saved_server_that_does_not_parse_is_not_offered() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join(SERVER), "not-a-url\n").unwrap();
+    assert_eq!(menu(d.path()).as_array().unwrap().len(), 3);
+    assert!(choose(d.path(), Some("server"), None).is_err());
+}
+
+#[test]
 fn a_server_is_saved_then_chosen_by_id() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!(
