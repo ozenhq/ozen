@@ -41,6 +41,18 @@ impl fmt::Display for StopFailed {
 
 impl std::error::Error for StopFailed {}
 
+/// The Windows recorder is built with the rest of the crate; `cargo build --release` builds it.
+#[derive(Debug)]
+pub struct RecNotBuilt;
+
+impl fmt::Display for RecNotBuilt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the recorder is not built: run cargo build --release")
+    }
+}
+
+impl std::error::Error for RecNotBuilt {}
+
 /// The disk's free space is read with `df`, which Windows lacks.
 #[derive(Debug)]
 pub struct NoDiskCheck;

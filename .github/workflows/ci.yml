@@ -93,5 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@nextest
       - run: choco install ffmpeg --yes --no-progress
+      - run: rustup component add clippy
+      - run: cargo clippy --all-targets -- -D warnings
       - run: cargo check --all-targets
       - run: cargo nextest run --no-fail-fast

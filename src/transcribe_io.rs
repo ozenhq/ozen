@@ -59,3 +59,7 @@ pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
         .ok()?;
     Some(kb * 1024)
 }
+
+#[cfg(test)]
+#[path = "transcribe_io_tests.rs"]
+mod tests;
