@@ -188,7 +188,11 @@ fn panel_in_a_browser() {
     );
 
     // A line fixed after it was shown is redrawn in place.
-    fs::write(dir.path().join("fixes.json"), r#"{"l499":"corrected words"}"#).expect("fix");
+    fs::write(
+        dir.path().join("fixes.json"),
+        r#"{"l499":"corrected words"}"#,
+    )
+    .expect("fix");
     wait_for(
         &tab,
         "the corrected text",
