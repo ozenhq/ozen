@@ -15,7 +15,6 @@ use sha2::{Digest, Sha256};
 /// key_tests). Its accessibility is the login Keychain's: unlocked while the user is logged in, so a
 /// background `ozen sync run` reads it with the screen locked.
 pub(super) const SERVICE: &str = "ozen-sync";
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the Keychain is macOS only
 const ACCOUNT: &str = "vault-key";
 
 /// A 32-byte key: the vault key or one derived from it. Wiped from memory when dropped, and not `Copy`,
@@ -213,7 +212,6 @@ pub fn stored() -> Result<Option<Key>, String> {
 
 /// `stored`, under Keychain service `service`.
 #[cfg(test)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn stored_at(service: &str) -> Result<Option<Key>, String> {
     typed(read_at(service)?)
 }

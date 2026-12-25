@@ -131,7 +131,6 @@ mic, open, app, bar, dmg, the location in place/places, sync keys and pairing, a
   dmg APP OUT   pack APP (a built Ozen.app) into the release DMG at OUT
   mcp           MCP server on stdio: agents read and edit meetings, lines, speakers, places and vocab";
 
-#[cfg(target_os = "macos")] // only the macOS app bundle copies it
 const REC_BUILT: &str = "target/release/rec"; // src/bin/rec/main.rs, built by cargo alongside this CLI
 const LOCATE_BUILT: &str = "target/release/locate"; // src/bin/locate.rs
 const LOCATE_BIN: &str = "target/locator/locate";

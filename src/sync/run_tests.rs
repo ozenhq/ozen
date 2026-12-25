@@ -286,7 +286,6 @@ fn sync_runs_at_background_priority() {
 }
 
 /// Kills the CPU burners when the test ends, however it ends.
-#[cfg_attr(not(unix), allow(dead_code))] // the tests that start them are unix only
 struct Burners(Vec<std::process::Child>);
 
 impl Drop for Burners {
