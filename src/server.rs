@@ -90,13 +90,27 @@ impl Server {
             }
     }
 
+    /// Why this server must not be used with `key`, if so: the key never goes over plain http to another machine.
+    pub fn refusal(&self, key: Option<&str>) -> Option<String> {
+        (key.is_some() && !self.private()).then(|| {
+            "OZEN_STT_KEY is not sent over plain http:// to another machine; use https://".into()
+        })
+    }
+
+    /// A warning when the audio itself would cross the network unencrypted.
+    pub fn warning(&self) -> Option<String> {
+        (!self.private()).then(|| {
+            format!(
+                "warning: {} is plain http://, so the audio travels unencrypted; use https:// if you can",
+                self.base()
+            )
+        })
+    }
+
     /// The text of one clip (16 kHz mono f32). `key` goes in an `Authorization: Bearer` header.
     pub fn transcribe(&self, clip: &[f32], key: Option<&str>) -> Result<String, Error> {
-        if key.is_some() && !self.private() {
-            return Err(Error::Retry(
-                "OZEN_STT_KEY is not sent over plain http:// to another machine; use https://"
-                    .into(),
-            ));
+        if let Some(why) = self.refusal(key) {
+            return Err(Error::Retry(why));
         }
         let boundary = boundary().map_err(Error::Retry)?;
         let body = self.body(clip, &boundary).map_err(Error::Skip)?;
@@ -183,7 +197,12 @@ fn classify(e: ureq::Error) -> Error {
 }
 
 /// Rust's HTTP client with the Mac's trust store for https, no redirects, and timeouts on connect and on the whole request.
-fn agent() -> ureq::Agent {
+fn agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(new_agent);
+    &AGENT // one for the process, so a connection is reused from clip to clip
+}
+
+fn new_agent() -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();

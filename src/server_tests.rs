@@ -120,6 +120,16 @@ fn only_https_and_loopback_may_get_the_key() {
 }
 
 #[test]
+fn a_remote_plain_http_server_is_refused_with_a_key_and_warned_without() {
+    let remote = Server::new("http://stt.example.com/v1", None).unwrap();
+    assert!(remote.refusal(Some("sk-test")).is_some());
+    assert!(remote.refusal(None).is_none());
+    assert!(remote.warning().is_some());
+    let local = Server::new("http://127.0.0.1:8080/v1", None).unwrap();
+    assert!(local.refusal(Some("sk-test")).is_none() && local.warning().is_none());
+}
+
+#[test]
 fn answers_split_into_retry_and_skip() {
     let codes = [401, 403, 404, 429, 500, 503, 400, 413];
     let answers: Vec<(u16, &str)> = codes.iter().map(|&c| (c, "")).collect();

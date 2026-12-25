@@ -92,7 +92,14 @@ pub fn choose(dir: &Path, id: Option<&str>, name: Option<&str>) -> Result<Model,
         return Ok(Model::chosen(dir));
     };
     let model = if id.starts_with("http://") || id.starts_with("https://") {
-        let line = Server::new(id, name)?.line();
+        let server = Server::new(id, name)?;
+        if let Some(why) = server.refusal(crate::server::key().as_deref()) {
+            return Err(why);
+        }
+        if let Some(warning) = server.warning() {
+            eprintln!("{warning}");
+        }
+        let line = server.line();
         std::fs::write(dir.join(SERVER), format!("{line}\n")).map_err(|e| e.to_string())?;
         Model::Server
     } else if name.is_some() {
