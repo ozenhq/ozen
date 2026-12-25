@@ -146,13 +146,13 @@ pub fn open(url: &str) {
 
 /// The CLI's state, read on the poll thread. A failed read shows as needing attention, never as the old state.
 fn view() -> View {
-    let read_both = || -> io::Result<(String, bool)> {
-        Ok((read(&["status"])?, !read(&["health"])?.is_empty()))
-    };
-    let (status, warning) = read_both().unwrap_or_else(|e| {
-        eprintln!("ozen app: {e}");
-        (String::new(), true)
-    });
+    let failed = |e: io::Error| eprintln!("ozen app: {e}");
+    // read apart: a failed health check must not disable Stop
+    let status = read(&["status"]).map_err(failed).unwrap_or_default();
+    let warning = read(&["health"])
+        .map_err(failed)
+        .map_or(true, |h| !h.is_empty())
+        || status.is_empty();
     View {
         controls: panel::controls_json(&status, false),
         status,
