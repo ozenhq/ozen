@@ -24,10 +24,12 @@ button:disabled { opacity: .55; cursor: default; border-style: dashed; }
 select, input { width: 100%; max-width: 100%; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 label { display: block; margin: .6rem 0 .2rem; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-#top { position: sticky; top: 0; background: var(--bg); padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
+#top { position: sticky; top: 0; max-height: 50vh; overflow: auto; background: var(--bg); padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
 .controls { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
 #status { font-size: 1.15rem; font-weight: 600; }
-#warnings { border-left: 4px solid var(--warn); padding-left: .75rem; color: var(--warn); }
+#warnings:has(li) { border-left: 4px solid var(--warn); padding-left: .75rem; color: var(--warn); }
+#warnings h2 { font-size: 1rem; margin: 0 0 .25rem; }
+#warnings:not(:has(li)) h2 { display: none; }
 #warnings ul { margin: .25rem 0; padding-left: 1.2rem; }
 #message:not(:empty) { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; }
 #error { border: 2px solid var(--err); border-radius: 6px; padding: .75rem; color: var(--err); }
@@ -55,7 +57,7 @@ summary { cursor: pointer; }
     <button id="stop" type="button" disabled>Stop</button>
   </div>
   <p id="status" role="status" aria-busy="true">Loading</p>
-  <section id="warnings" aria-label="Warnings" aria-live="polite" hidden>
+  <section id="warnings" aria-label="Warnings" aria-live="polite">
     <h2>Warnings</h2>
     <ul id="warning-list"></ul>
   </section>
@@ -193,7 +195,6 @@ summary { cursor: pointer; }
     const queued = s.controls.queued > 0 ? ', ' + s.controls.queued + ' queued' : '';
     word((WORDS[s.status] || s.status) + queued);
     buttons(s.controls);
-    $('warnings').hidden = s.health.length === 0;
     const health = JSON.stringify(s.health);
     if ($('warning-list').dataset.key !== health) $('warning-list').replaceChildren(...s.health.map((h) => {
       const li = document.createElement('li');
@@ -270,7 +271,7 @@ summary { cursor: pointer; }
       if (name === 'model' || name === 'server') models = ''; // a refused pick goes back to the chosen one
       await refresh();
       // a disabled button loses focus: give it back
-      if (document.activeElement === document.body && focused) (focused.disabled ? $('start') : focused).focus();
+      if (document.activeElement === document.body && focused) (focused.disabled ? document.querySelector('.controls button:not(:disabled)') || $('model') : focused).focus();
     }
   };
 
