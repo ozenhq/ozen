@@ -146,11 +146,16 @@ impl fmt::Display for CaptureError<'_> {
             ),
             Self::Source(tag, why) => write!(
                 f,
-                "{} could not be recorded ({why}). Check the device in Settings > System > Sound",
+                "{} could not be recorded ({why}). {}",
                 match *tag {
                     "mic" => "your microphone",
                     "call" => "the call audio",
                     _ => "the computer audio",
+                },
+                if *tag == "mic" {
+                    "Check the device in Settings > System > Sound"
+                } else {
+                    "Press Pause, then Start"
                 }
             ),
             Self::ChunkDir(dir, why) => write!(

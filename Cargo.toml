@@ -97,7 +97,7 @@ screencapturekit = { version = "11.0.0", features = ["macos_15_0"] }
 security-framework = "3.7.0"
 signal-hook = "0.4.4"  # the recorder's stop on SIGINT and SIGTERM (bin/rec)
 
-# Windows only: WASAPI capture for the recorder (src/bin/rec/windows.rs) and the meeting-app mic check (src/mic.rs).
+# Windows only: WASAPI capture for the recorder (src/bin/rec/windows/) and the meeting-app mic check (src/mic.rs).
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.28"
 
