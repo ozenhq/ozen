@@ -1,10 +1,7 @@
 //! File and disk helpers the live transcriber uses: decode a chunk to 16 kHz f32, open lines.jsonl under its lock,
 //! and read free disk space before a write.
-use std::fs::{self, File, OpenOptions};
-use std::os::unix::fs::MetadataExt;
+use crate::lines_lock::Locked;
 use std::path::Path;
-
-const LINES: &str = "lines.jsonl"; // every transcript line with its voiceprint; the panel tags these
 
 /// 16 kHz mono f32 through ffmpeg (the chunks are 48 kHz float), as asr.py and mlx_whisper did.
 pub fn load_audio(path: &Path) -> Result<Vec<f32>, String> {
@@ -41,20 +38,16 @@ pub fn load_audio(path: &Path) -> Result<Vec<f32>, String> {
         .collect())
 }
 
-/// lines.jsonl for appending, locked. `ozen mcp` deletes lines by swapping in a rewritten file while it holds this
-/// lock, so a lock won on the swapped-out file is retried on the current one.
-pub(crate) fn open_lines() -> std::io::Result<File> {
-    loop {
-        let f = OpenOptions::new().create(true).append(true).open(LINES)?;
-        f.lock()?;
-        if fs::metadata(LINES).is_ok_and(|m| m.ino() == f.metadata().map_or(0, |m| m.ino())) {
-            return Ok(f);
-        }
-    }
+/// lines.jsonl for appending, locked (src/lines_lock.rs).
+pub(crate) fn open_lines() -> std::io::Result<Locked> {
+    crate::lines_lock::locked()
 }
 
-/// Free bytes on the disk holding `path`, from `df -k`.
+/// Free bytes on the disk holding `path`, from `df -k`. Windows has no df: no free-space check there.
 pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
+    if !cfg!(unix) {
+        return None;
+    }
     let out = crate::cmd("df").arg("-k").arg(path).output().ok()?;
     let kb: u64 = String::from_utf8_lossy(&out.stdout)
         .lines()

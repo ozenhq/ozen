@@ -48,11 +48,14 @@ fn the_folder_holds_the_transcripts_and_says_what_they_are() {
         fs::read_to_string(dir.join("CLAUDE.md")).unwrap(),
         "@AGENTS.md\n"
     );
-    let mode = fs::metadata(dir.join("hermes.command"))
-        .unwrap()
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o111, 0o111, "launchers must be executable");
+    #[cfg(unix)] // launchers get their mode on Unix only (meetings.rs)
+    {
+        let mode = fs::metadata(dir.join("hermes.command"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o111, 0o111, "launchers must be executable");
+    }
     fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -39,9 +39,12 @@ use crdts::{CvRDT, LWWReg};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::OnceLock;
+
+#[path = "crdt_mode.rs"]
+// the permissions a replaced file keeps; the path resolves from bar's crate root too
+mod crdt_mode;
 
 pub type Row = Map<String, Value>;
 
@@ -214,20 +217,18 @@ pub fn write_atomic_then<T>(
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    // keep the file's mode (tempfile makes 0600); a new file gets the usual 0644
-    let mode =
-        fs::metadata(p).map_or_else(|_| fs::Permissions::from_mode(0o644), |m| m.permissions());
     let name = p
         .file_name()
         .map_or(String::new(), |n| n.to_string_lossy().into());
     let prefix = format!(".{name}.");
     remove_stale_temps(dir, &prefix);
-    let mut f = tempfile::Builder::new()
-        .prefix(&prefix)
-        .suffix(".tmp")
-        .permissions(mode)
-        .tempfile_in(dir)
-        .map_err(err)?;
+    // keep the file's mode (tempfile makes 0600)
+    let mut b = tempfile::Builder::new();
+    b.prefix(&prefix).suffix(".tmp");
+    if let Some(mode) = crdt_mode::kept(p) {
+        b.permissions(mode);
+    }
+    let mut f = b.tempfile_in(dir).map_err(err)?;
     f.write_all(bytes).map_err(err)?;
     f.as_file().sync_all().map_err(err)?;
     let len = f.as_file().metadata().map_err(err)?.len();

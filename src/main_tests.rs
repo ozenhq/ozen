@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 #[test]
 fn drops_only_idle_script_envs() {
     let ps = "/u/.cache/uv/environments-v2/transcribe-1b646a70201e1ec6/bin/python3 transcribe.py chunks\n";

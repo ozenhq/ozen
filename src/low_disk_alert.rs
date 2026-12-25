@@ -6,6 +6,9 @@ const LOW_GB: f64 = 2.0; // ~15 min of chunks is ~0.1 GB, so this leaves hours, 
 
 /// The alert, when the disk holding the working directory has less than `LOW_GB` free.
 pub fn check() -> Option<String> {
+    if !cfg!(unix) {
+        return None; // no df on Windows: no low-disk warning there
+    }
     let out = Command::new("df").args(["-k", "."]).output().ok()?;
     let gb = free_gb(&String::from_utf8_lossy(&out.stdout)).filter(|gb| *gb < LOW_GB)?;
     Some(format!(

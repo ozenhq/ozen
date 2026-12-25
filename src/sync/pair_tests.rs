@@ -134,15 +134,19 @@ fn nothing_key_derived_is_printed() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn the_clipboard_item_is_concealed_and_forgotten_unless_replaced() {
+    use crate::sync::pasteboard::{forget_on, put_on};
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+    use objc2_foundation::NSString;
     // headless hosts (CI, ssh) have no pasteboard server: objc2 panics there
     let Ok(pb) = std::panic::catch_unwind(NSPasteboard::pasteboardWithUniqueName) else {
         eprintln!("skipped: no GUI pasteboard in this session");
         return;
     };
     // a private pasteboard: the user's clipboard is never touched
-    let n = put(&pb, "CODE-1234").unwrap();
+    let n = put_on(&pb, "CODE-1234").unwrap();
     let types: Vec<String> = pb.types().unwrap().iter().map(|t| t.to_string()).collect();
     assert!(types.contains(&CONCEALED.to_string()), "{types:?}");
     assert_eq!(
@@ -150,7 +154,7 @@ fn the_clipboard_item_is_concealed_and_forgotten_unless_replaced() {
             .map(|s| s.to_string()),
         Some("CODE-1234".into())
     );
-    assert!(forget(&pb, n));
+    assert!(forget_on(&pb, n));
     assert_eq!(
         pb.stringForType(unsafe { NSPasteboardTypeString }),
         None,
@@ -158,12 +162,12 @@ fn the_clipboard_item_is_concealed_and_forgotten_unless_replaced() {
     );
 
     // the user copied something else since: leave it
-    let n = put(&pb, "CODE-1234").unwrap();
+    let n = put_on(&pb, "CODE-1234").unwrap();
     pb.clearContents();
     pb.setString_forType(&NSString::from_str("mine"), unsafe {
         NSPasteboardTypeString
     });
-    assert!(!forget(&pb, n));
+    assert!(!forget_on(&pb, n));
     assert!(
         pb.stringForType(unsafe { NSPasteboardTypeString })
             .is_some()
@@ -210,6 +214,7 @@ fn errors_print_nothing_key_derived_either() {
 }
 
 /// Join against a real keychain: a throwaway one (key_tests::throwaway), never the login Keychain (OFE-55).
+#[cfg(target_os = "macos")]
 #[test]
 fn keychain_join_round_trip() {
     let _kc = key::tests::throwaway();

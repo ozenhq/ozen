@@ -2,10 +2,10 @@
 use crate::crdt::{Row, merge_maps, merge_rows, parse_jsonl, write_atomic, write_atomic_then};
 use crate::mcp::{VOCAB, VOCAB_TXT, locked};
 use crate::places;
+use crate::platform::file_id;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
 
 pub const TAGS: &str = "tags.json";
 pub const FIXES: &str = "fixes.json";
@@ -192,7 +192,8 @@ fn merge_lines(theirs: &[Row]) -> Result<(bool, usize), String> {
     for _ in 0..TRIES {
         let (ino, text) = match fs::File::open(LINES) {
             Ok(mut f) => {
-                let ino = f.metadata().map_err(err)?.ino();
+                let m = f.metadata().map_err(err)?;
+                let Some(ino) = file_id(&m) else { break }; // no file identity here: merge under the lock
                 let mut t = String::new();
                 f.read_to_string(&mut t).map_err(err)?;
                 (Some(ino), t)
@@ -216,7 +217,7 @@ fn merge_lines(theirs: &[Row]) -> Result<(bool, usize), String> {
         let swapped = write_atomic_then(LINES, out.as_bytes(), |tmp| {
             let mut lock = locked()?;
             let now = lock.metadata().map_err(err)?;
-            let same = ino.map_or(now.len() == 0, |i| i == now.ino());
+            let same = ino.map_or(now.len() == 0, |i| file_id(&now) == Some(i));
             if !same || now.len() < cut as u64 {
                 return Ok(None);
             }

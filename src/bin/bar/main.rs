@@ -10,29 +10,28 @@
 //! a render check (it matched the Swift app it replaced).
 mod alerts;
 mod auto;
-mod cli;
+pub(crate) mod cli;
 #[path = "../../crdt.rs"]
 #[allow(dead_code)] // the app uses a few of its functions
-mod crdt; // places.json and fixes.json are synced data
+pub(crate) mod crdt; // places.json and fixes.json are synced data
 mod dump_places;
 mod install;
-mod main_thread;
+pub(crate) mod main_thread;
 mod map;
-mod meetings_tab;
+pub(crate) mod meetings_tab;
 mod menu;
 mod model_section;
-mod places;
+pub(crate) mod places;
 mod prefs;
 mod sync_section;
 mod tag_menu;
 mod timebar;
-mod timeline;
+pub(crate) mod timeline;
 mod transcribe_switch;
 mod transcript;
 mod voices;
 
-use alerts::{ask, confirm, fail};
-use main_thread::{later, mtm, now};
+use main_thread::{mtm, now};
 use meetings_tab::meeting_cell;
 use menu::{idle_status, menu_header, represented, small_button};
 use objc2::rc::Retained;
@@ -58,8 +57,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use transcribe_switch::{run_in_turn, transcribe_switched};
 
+// The crate root (src/entry/bar.rs) re-exports these for the other files' `crate::` paths.
+pub(crate) fn ask(title: &str, info: &str, buttons: &[&str]) -> usize {
+    alerts::ask(title, info, buttons)
+}
+pub(crate) fn confirm(message: &str, info: &str, action: &str) -> bool {
+    alerts::confirm(message, info, action)
+}
+pub(crate) fn fail(title: &str, detail: &str) {
+    alerts::fail(title, detail)
+}
+pub(crate) fn later(secs: f64, f: impl FnOnce(&App) + Send + 'static) {
+    main_thread::later(secs, f)
+}
+
 #[derive(Default)]
-struct Ivars {
+pub(crate) struct Ivars {
     item: OnceCell<Retained<NSStatusItem>>,
     popover: OnceCell<Retained<NSPopover>>,
     scroll: OnceCell<Retained<NSScrollView>>,
@@ -137,7 +150,7 @@ define_class!(
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
     #[ivars = Ivars]
-    struct App;
+    pub(crate) struct App;
 
     unsafe impl NSObjectProtocol for App {}
 
@@ -541,7 +554,7 @@ define_class!(
 );
 
 thread_local! {
-    static APP: OnceCell<Retained<App>> = const { OnceCell::new() };
+    pub(crate) static APP: OnceCell<Retained<App>> = const { OnceCell::new() };
 }
 
 impl App {
@@ -1825,7 +1838,7 @@ fn small_note(text: &str, mtm: MainThreadMarker) -> Retained<NSTextField> {
     note
 }
 
-fn main() {
+pub(crate) fn main() {
     let mtm = mtm();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut rest = args.iter().filter(|a| !a.starts_with("--"));

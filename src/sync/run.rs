@@ -9,7 +9,6 @@ use super::protocol::Session;
 use super::talk::{Input, talk};
 use mdns_sd::IfKind;
 use std::fs::{self, File};
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -141,13 +140,14 @@ pub fn keep(log: impl Fn() -> File) {
         return;
     }
     let exe = std::env::current_exe().unwrap_or_else(|_| "ozen".into());
-    let spawned = Command::new(exe)
-        .args(["sync", "run"])
-        .stdin(Stdio::null())
-        .stdout(log())
-        .stderr(log())
-        .process_group(0)
-        .spawn();
+    let spawned = crate::platform::detach(
+        Command::new(exe)
+            .args(["sync", "run"])
+            .stdin(Stdio::null())
+            .stdout(log())
+            .stderr(log()),
+    )
+    .spawn();
     if let Err(e) = spawned {
         eprintln!("sync: can't start ozen sync run: {e}");
     }
@@ -161,13 +161,7 @@ fn still_wanted() -> bool {
 /// `ozen sync run`: same-network sync until nobody asks for `IDLE` or sync is turned off. An error is
 /// kept in `ERROR` for `ozen health`.
 pub fn run() -> Result<(), String> {
-    // a crash of the process holding the vault key must not write it to a core file (OFE-60)
-    let none = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    // SAFETY: setrlimit only reads `none`
-    unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) };
+    crate::platform::no_core_files(); // a crash must not write the vault key to a core file (OFE-60)
     // a `status` or `health` poll may hold the lock for an instant: try for a second before deciding
     let lock = File::create(LOCK).map_err(|e| format!("{LOCK}: {e}"))?;
     if !(0..10).any(|_| {
@@ -220,6 +214,7 @@ fn serve_here() -> Result<(), String> {
 /// Puts this whole process at macOS background priority, as `taskpolicy -b -p` does for the
 /// transcriber (`ozen priority low`): sync is never latency-critical, and a big first exchange or
 /// batch must not compete with live transcription or the call. An idle Mac still runs it at full speed.
+#[cfg(target_os = "macos")]
 fn background() -> std::io::Result<()> {
     // SAFETY: a plain syscall on this process; no memory is passed
     match unsafe { libc::setpriority(libc::PRIO_DARWIN_PROCESS, 0, libc::PRIO_DARWIN_BG) } {
@@ -228,8 +223,17 @@ fn background() -> std::io::Result<()> {
     }
 }
 
+/// Off macOS there is no background priority to ask for: sync runs at normal priority, and says so.
+#[cfg(not(target_os = "macos"))]
+fn background() -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "background priority is macOS only, not supported on this system yet",
+    ))
+}
+
 /// Whether this process runs at background priority (`getpriority` answers 1).
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 fn is_background() -> bool {
     // SAFETY: as in `background`
     unsafe { libc::getpriority(libc::PRIO_DARWIN_PROCESS, 0) == 1 }

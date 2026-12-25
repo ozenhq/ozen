@@ -231,7 +231,7 @@ fn talk(
 /// A random duration in [wait/2, wait].
 fn jitter(wait: Duration) -> Duration {
     let mut b = [0u8; 2];
-    let _ = security_framework::random::SecRandom::default().copy_bytes(&mut b);
+    let _ = getrandom::fill(&mut b);
     let f = 0.5 + f64::from(u16::from_le_bytes(b)) / f64::from(u16::MAX) / 2.0;
     wait.mul_f64(f)
 }

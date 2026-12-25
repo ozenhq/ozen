@@ -94,6 +94,7 @@ fn a_keychain_error_is_reported_after_sync_is_already_off() {
 
 /// The real login Keychain under a throwaway service. Ignored by default (Keychain access can prompt):
 /// `cargo nextest run --release --run-ignored ignored-only real_keychain_forget`.
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore]
 fn real_keychain_forget_removes_the_item_and_a_second_forget_is_fine() {

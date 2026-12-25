@@ -268,6 +268,7 @@ fn a_denied_local_network_permission_is_named_other_send_errors_are_not() {
 /// The real probe, on a Mac whose Local Network access is known. Ignored by default: CI's macOS runner
 /// denies it (there the probe gets EHOSTUNREACH, which is how this check was confirmed). Run by hand:
 /// `OZEN_LOCAL_NETWORK=allowed|denied cargo nextest run --release --run-ignored only -E 'test(real_probe)'`.
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore]
 fn the_real_probe_matches_this_macs_local_network_setting() {
@@ -275,6 +276,7 @@ fn the_real_probe_matches_this_macs_local_network_setting() {
     assert_eq!(local_network(probe()).is_ok(), allowed);
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn sync_runs_at_background_priority() {
     // nextest runs each test in its own process, so this lowers only this test
@@ -295,6 +297,7 @@ impl Drop for Burners {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn an_exchange_at_background_priority_completes_with_half_the_cores_busy() {
     // normal-priority processes on half the cores, as during a meeting with a busy call and transcriber;

@@ -5,7 +5,9 @@
 //! so a gap between the two means it slept; and the set of IPv4 addresses changes when it joins another
 //! network. Ozen.app also passes on macOS's own wake notification: on `NSWorkspaceDidWakeNotification` it
 //! runs `ozen sync wake`, which touches `WAKE`.
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
+#[cfg(unix)]
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -70,6 +72,7 @@ impl Watch {
 
 /// This Mac's IPv4 addresses other than loopback, sorted. IPv6 is left out: temporary addresses rotate on
 /// their own, and joining another network changes the IPv4 address anyway.
+#[cfg(unix)]
 fn addrs() -> Vec<IpAddr> {
     let mut out = vec![];
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
@@ -95,6 +98,12 @@ fn addrs() -> Vec<IpAddr> {
     out.sort();
     out.dedup();
     out
+}
+
+/// Without getifaddrs here, a change of network is seen only as the clock gap (`changed_at`).
+#[cfg(not(unix))]
+fn addrs() -> Vec<IpAddr> {
+    Vec::new()
 }
 
 #[cfg(test)]

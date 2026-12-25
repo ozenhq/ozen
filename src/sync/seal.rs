@@ -5,7 +5,6 @@
 use super::key::Key;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use security_framework::random::SecRandom;
 
 const NONCE: usize = 24;
 const TAG: usize = 16;
@@ -52,9 +51,7 @@ pub fn seal(seal_key: &Key, vault_id: &str, plaintext: &[u8]) -> Result<Sealed, 
     padded.extend_from_slice(plaintext);
     padded.resize(bucket - NONCE - TAG, 0);
     let mut nonce = [0; NONCE];
-    SecRandom::default()
-        .copy_bytes(&mut nonce)
-        .map_err(|e| format!("random nonce: {e}"))?;
+    getrandom::fill(&mut nonce).map_err(|e| format!("random nonce: {e}"))?;
     let ct = XChaCha20Poly1305::new((&**seal_key).into())
         .encrypt(
             &XNonce::from(nonce),

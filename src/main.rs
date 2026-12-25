@@ -1,9 +1,14 @@
 //! ozen control. Owns the recorder and transcriber processes; the menu bar app only asks it.
+#[cfg(target_os = "macos")]
+mod app_bundle;
+#[cfg(not(target_os = "macos"))]
+#[path = "app_bundle_other.rs"]
 mod app_bundle;
 mod app_plist;
 mod clips;
 mod compare;
 mod crdt;
+#[cfg(target_os = "macos")]
 mod dmg;
 mod ecapa;
 mod eval;
@@ -11,18 +16,22 @@ mod eval_overlap;
 mod fast;
 mod fixes;
 mod hearing;
+#[cfg(target_os = "macos")]
 mod icon;
 mod ignore;
 mod last_speaker;
+mod lines_lock;
 mod low_disk_alert;
 mod mcp;
 mod meetings;
 mod merge;
+#[cfg(target_os = "macos")]
 mod mic;
 mod one_at_a_time;
 mod overlap;
 mod panel;
 mod places;
+mod platform;
 mod procs;
 mod separate;
 mod sync;
@@ -39,8 +48,7 @@ mod whisper;
 use app_bundle::{build_app, drop_script_envs, prepare, prepare_rec};
 use procs::{Signal, ours, running, signal};
 use std::fs::{self, File, OpenOptions};
-use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio, exit};
 use std::thread::sleep;
 use std::time::Duration;
@@ -115,20 +123,20 @@ ozen control: start | pause | resume | stop | record | process | priority | mode
 const REC_BUILT: &str = "target/release/rec"; // src/bin/rec/main.rs, built by cargo alongside this CLI
 const LOCATE_BUILT: &str = "target/release/locate"; // src/bin/locate.rs
 const LOCATE_BIN: &str = "target/locator/locate";
-const LOCATE: &str = r"^target/locator/locate watch"; // the watcher `place` keeps running
+// Process command lines show a binary's path with `/` (Unix) or `\` (Windows, with `.exe`): both forms match.
+const LOCATE: &str = r"^target[/\\]locator[/\\]locate(\.exe)? watch"; // the watcher `place` keeps running
 // macOS lists a bare binary under its file name in Privacy & Security, so run a copy named ozen.
 const REC_BIN: &str = "target/recorder/ozen";
 // The old path too, so pause/stop still reach a recorder started before the rename.
-const REC: &str = r"^target/(recorder/ozen|release/rec) chunks"; // anchored so the process scan never matches shells that merely mention the command
+const REC: &str = r"^target[/\\](recorder[/\\]ozen|release[/\\]rec)(\.exe)? chunks"; // anchored so the process scan never matches shells that merely mention the command
 // The Python transcriber too, so stop and restarts still reach one started before the port to Rust.
-const TR: &str =
-    r"/ozen transcribe chunks|uv run transcribe\.py chunks|python3 transcribe\.py chunks";
-const DRAIN: &str = r"/ozen drain$"; // the detached helper `stop` leaves behind
-const PROCESS: &str = r"/ozen process-queue$"; // the detached helper `process` leaves behind
+const TR: &str = r"[/\\]ozen(\.exe)? transcribe chunks|uv run transcribe\.py chunks|python3 transcribe\.py chunks";
+const DRAIN: &str = r"[/\\]ozen(\.exe)? drain$"; // the detached helper `stop` leaves behind
+const PROCESS: &str = r"[/\\]ozen(\.exe)? process-queue$"; // the detached helper `process` leaves behind
 const RECORD_ONLY: &str = ".record-only"; // recording started by `record`: no transcriber is kept running for it
 const PROCESSING: &str = ".processing"; // `process` asked to transcribe the queue; removed when it's done or stopped
 const LOW_PRIORITY: &str = ".low-priority"; // `priority low`: the transcriber runs at macOS background priority
-const LIVE_SYNC: &str = r"/ozen live-sync$"; // keeps context/live/ current while the meeting goes on
+const LIVE_SYNC: &str = r"[/\\]ozen(\.exe)? live-sync$"; // keeps context/live/ current while the meeting goes on
 /// Tests that chdir into a temp dir hold this: the working directory is shared by every test thread.
 #[cfg(test)]
 static CWD: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -143,7 +151,14 @@ pub fn root() -> String {
         return dir; // the bar app sets it; tests point it at a sample folder
     }
     std::env::current_exe()
-        .and_then(|e| e.canonicalize()) // through a symlink like ~/.local/bin/ozen
+        // through a symlink like ~/.local/bin/ozen; Windows' canonical paths (\\?\) don't take the joins below
+        .and_then(|e| {
+            if cfg!(windows) {
+                Ok(e)
+            } else {
+                e.canonicalize()
+            }
+        })
         .ok()
         .and_then(|e| Some(e.parent()?.parent()?.parent()?.to_path_buf()))
         .filter(|r| r.join("Cargo.toml").exists())
@@ -153,18 +168,25 @@ pub fn root() -> String {
 }
 
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_default()
+    std::env::home_dir().map_or_else(String::new, |h| h.display().to_string())
 }
 
 /// Launched from Ozen.app the PATH is launchd's minimal one: add where uv and ffmpeg usually live.
 fn cmd(program: &str) -> Command {
     let h = home();
-    let path = format!(
-        "{h}/.local/bin:{h}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:{}",
-        std::env::var("PATH").unwrap_or_default()
-    );
+    let extra = [
+        format!("{h}/.local/bin"),
+        format!("{h}/.cargo/bin"),
+        "/opt/homebrew/bin".into(),
+        "/usr/local/bin".into(),
+    ];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = extra
+        .into_iter()
+        .map(PathBuf::from)
+        .chain(std::env::split_paths(&path));
     let mut c = Command::new(program);
-    c.env("PATH", path);
+    c.env("PATH", std::env::join_paths(dirs).unwrap_or_default());
     c
 }
 
@@ -194,12 +216,7 @@ fn log() -> File {
 
 /// Own process group, so it outlives whoever asked (a closing shell or the app).
 fn spawn_detached(c: &mut Command, out: Stdio, err: Stdio) {
-    if let Err(e) = c
-        .stdin(Stdio::null())
-        .stdout(out)
-        .stderr(err)
-        .process_group(0)
-        .spawn()
+    if let Err(e) = crate::platform::detach(c.stdin(Stdio::null()).stdout(out).stderr(err)).spawn()
     {
         eprintln!("failed to start {c:?}: {e}");
         exit(1);
@@ -255,6 +272,10 @@ fn start_transcriber() {
 /// Moves this checkout's transcriber in or out of macOS background priority. Process-wide on purpose:
 /// `taskpolicy -b` at launch would mark the threads instead, and `-B` can't undo that.
 fn set_priority(low: bool) {
+    if !cfg!(target_os = "macos") {
+        eprintln!("priority: not supported on this system yet");
+        return;
+    }
     for pid in ours(TR) {
         let _ = cmd("taskpolicy")
             .args([if low { "-b" } else { "-B" }, "-p", &pid.to_string()])
@@ -319,7 +340,15 @@ fn main() {
     // The repo is where the sources, chunks and logs live, wherever this is called from.
     std::env::set_current_dir(root()).expect("cd to the ozen checkout");
     let app = format!("{}/Applications/Ozen.app", home());
-    match std::env::args().nth(1).as_deref().unwrap_or("") {
+    let name = std::env::args().nth(1).unwrap_or_default();
+    // these need macOS's menu bar, screen, microphone or app bundle tools: off macOS they stop here
+    if !cfg!(target_os = "macos")
+        && ["app", "bar", "dmg", "look", "mic", "open"].contains(&name.as_str())
+    {
+        eprintln!("ozen {name}: not supported on this system yet");
+        exit(1);
+    }
+    match name.as_str() {
         "start" | "resume" => {
             let _turn = starting();
             rotate_log();
@@ -725,6 +754,7 @@ fn main() {
         "merge" => merge::cli(&cwd, USAGE),
         "sync" => sync::cli(),
         // The meeting app using the microphone now: {"app": "Zoom"} or {"app": null}. Meetings mode polls it.
+        #[cfg(target_os = "macos")]
         "mic" => println!("{}", serde_json::json!({"app": mic::meeting_app()})),
         "voices" => println!("{}", serde_json::Value::from(voices::list())),
         "timebar" => println!("{}", timebar::json()),
@@ -799,6 +829,7 @@ fn main() {
             println!("installed {app}");
             drop_script_envs();
         }
+        #[cfg(target_os = "macos")]
         "dmg" => {
             let a: Vec<String> = std::env::args().skip(2).collect();
             let [app, out] = &a[..] else {

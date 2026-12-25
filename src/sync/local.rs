@@ -10,7 +10,6 @@ use super::talk::{Input, MAX_FRAME, read_frame, talk, write_raw};
 use data_encoding::HEXLOWER;
 use hmac::{Hmac, KeyInit, Mac};
 use mdns_sd::{IfKind, ServiceDaemon, ServiceEvent, ServiceInfo};
-use security_framework::random::SecRandom;
 use sha2::Sha256;
 use socket2::{SockRef, TcpKeepalive};
 use std::collections::HashSet;
@@ -40,9 +39,7 @@ type Nonce = [u8; 32]; // not a key
 
 pub(super) fn random() -> Result<Nonce, String> {
     let mut b = [0; 32];
-    SecRandom::default()
-        .copy_bytes(&mut b)
-        .map_err(|e| e.to_string())?;
+    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
     Ok(b)
 }
 

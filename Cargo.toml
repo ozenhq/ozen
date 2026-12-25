@@ -5,6 +5,19 @@ edition = "2024"
 default-run = "ozen"  # `cargo run -- app` (README) must not have to pick between ozen and rec
 publish = false
 
+# The Apple-only binaries: each root in src/entry/ loads its real file on macOS and says so elsewhere.
+[[bin]]
+name = "bar"
+path = "src/entry/bar.rs"
+
+[[bin]]
+name = "rec"
+path = "src/entry/rec.rs"
+
+[[bin]]
+name = "locate"
+path = "src/entry/locate.rs"
+
 [lints.clippy]
 redundant_closure_for_method_calls = "warn"  # CI runs clippy with -D warnings
 explicit_iter_loop = "warn"  # `for x in &v` over `for x in v.iter()`
@@ -23,43 +36,29 @@ opt-level = 1
 opt-level = 3
 
 [dependencies]
-alias_record = "0.3.0"  # imported as dmg_layout
 base64 = "0.23.1"
-block2 = "0.6"
-candle-core = { version = "0.11.0", features = ["accelerate", "metal"] }
-candle-metal-kernels = "0.11.0"
-candle-nn = { version = "0.11.0", features = ["metal", "accelerate"] }
+candle-core = "0.11.0"
+candle-nn = "0.11.0"
 chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }  # cipher state wiped on drop (OFE-60)
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 crdts = "7.3.2"
-dispatch2 = "0.3"
-ds_parser = "0.4.0"
 flate2 = "1.1.10"
+getrandom = "0.4"  # random bytes for keys, nonces and jitter (the OS generator on every platform)
 hkdf = "0.13.0"
 hound = "3.5.1"
 indexmap = { version = "2.14.2", features = ["serde"] }
 jiff = "0.2.37"
 zeroize = "1.9"  # the vault key and its derived keys are wiped when dropped (sync/key.rs)
-libc = "0.2"  # setpriority: `ozen sync run` at macOS background priority
 machine-uid = "0.6.0"
-objc2 = "0.6"
-objc2-app-kit = "0.3"  # AppKit, all of it: the menu bar app (src/bin/bar.rs) uses most classes
-objc2-core-location = { version = "0.3.2", features = ["CLLocation", "CLLocationManager", "CLLocationManagerDelegate", "block2"] }
-objc2-foundation = "0.3"
-objc2-map-kit = "0.3.2"  # the Places map (src/bin/bar/map.rs)
-objc2-metal = "0.3.2"
 parquet = { version = "60.2.0", default-features = false, features = ["snap"] }
 plist = "1.10.1"
 regex = "1.13.1"
 rmcp = { version = "3.9.0", features = ["server", "transport-io", "macros"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }  # the relay link's TLS (sync/link.rs)
 rustls-platform-verifier = "0.7"  # trust the relay's certificate as macOS does, like ureq in sync init
-screencapturekit = { version = "11.0.0", features = ["macos_15_0"] }
-security-framework = "3.7.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = "0.11.0"
-signal-hook = "0.4.4"
 similar = "3.2.0"
 strsim = "0.11.1"
 tempfile = "3.27.0"  # crash-safe writes of synced files (crdt::write_atomic)
@@ -74,6 +73,29 @@ mdns-sd = "0.21.4"
 socket2 = "0.6.5"
 data-encoding = "2.11.1"
 rpassword = "7.5.4"
+
+# Unix only: setrlimit and setpriority (sync/run.rs), getifaddrs (sync/wake.rs)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# macOS only: the Apple frameworks, the Metal and Accelerate kernels, and the Keychain. Their crates do not build elsewhere.
+[target.'cfg(target_os = "macos")'.dependencies]
+alias_record = "0.3.0"  # imported as dmg_layout
+block2 = "0.6"
+candle-core = { version = "0.11.0", features = ["accelerate", "metal"] }
+candle-metal-kernels = "0.11.0"
+candle-nn = { version = "0.11.0", features = ["metal", "accelerate"] }
+dispatch2 = "0.3"
+ds_parser = "0.4.0"
+objc2 = "0.6"
+objc2-app-kit = "0.3"  # AppKit, all of it: the menu bar app (src/bin/bar.rs) uses most classes
+objc2-core-location = { version = "0.3.2", features = ["CLLocation", "CLLocationManager", "CLLocationManagerDelegate", "block2"] }
+objc2-foundation = "0.3"
+objc2-map-kit = "0.3.2"  # the Places map (src/bin/bar/map.rs)
+objc2-metal = "0.3.2"
+screencapturekit = { version = "11.0.0", features = ["macos_15_0"] }
+security-framework = "3.7.0"
+signal-hook = "0.4.4"  # the recorder's stop on SIGINT and SIGTERM (bin/rec)
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
