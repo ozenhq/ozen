@@ -1,6 +1,7 @@
 //! ozen control. Owns the recorder and transcriber processes; the menu bar app only asks it.
 mod app_bundle;
 mod app_plist;
+mod cast;
 mod clips;
 mod compare;
 mod crdt;
@@ -46,7 +47,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 const USAGE: &str = "\
-ozen control: start | pause | resume | stop | record | process | priority | model | models | status | health | look | fix | eval | compare | tag | ignore | play | tag-menu | mic | transcript | unsure | controls | voices | name | rename | forget | retrain | merge | sync | show | place | places | meetings | gather | live | open | app | bar | mcp
+ozen control: start | pause | resume | stop | record | process | priority | model | models | status | health | look | fix | eval | compare | tag | cast | ignore | play | tag-menu | mic | transcript | unsure | controls | voices | name | rename | forget | retrain | merge | sync | show | place | places | meetings | gather | live | open | app | bar | mcp
   start/resume  record + transcribe
   pause         stop recording; transcriber stays loaded so resume is instant
   stop          stop recording, finish transcribing what's queued, then exit
@@ -71,6 +72,9 @@ ozen control: start | pause | resume | stop | record | process | priority | mode
                 Hebrew model and Hebrew + vocabulary, to judge a model or prompt change on your own speech
   fix ID [TEXT] correct a transcript line (empty clears); relearns the words and corrections the transcriber uses
   tag ID [NAME] set who said a transcript line (empty clears), then retrain
+  cast [SOURCE [NAME]]
+                who is on a source (room or call) in this meeting: tags its lines in the live meeting and
+                each new one as NAME until the meeting ends; no NAME clears it, no argument prints it
   ignore ID...  tag transcript lines as a new voice to ignore (a video playing nearby: Ignored, Ignored 2...),
                 then retrain; `tag ID 'Ignored 2'` adds a line to one you already ignore
   play ID|stop  play a line's audio, to hear who said it before tagging (kept a week if ozen isn't sure)
@@ -693,6 +697,18 @@ fn main() {
             };
             ignore::tag(&[id], &std::env::args().nth(3).unwrap_or_default());
             retrain();
+        }
+        // A call with one person per source: tag by source instead of by voice (src/cast.rs).
+        "cast" => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            if let Err(e) = cast::cli(&args, now()) {
+                eprintln!("{e}");
+                eprintln!("usage: ozen cast [room|call [NAME]]");
+                exit(2);
+            }
+            if args.len() > 1 {
+                retrain();
+            }
         }
         // Rewrites context/live/ every 15s until no line has arrived for 10 minutes: the meeting is over.
         "live-sync" => {
