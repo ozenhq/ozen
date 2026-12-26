@@ -3,6 +3,7 @@
 //! folder (OZEN_DIR) with OZEN_NO_BROWSER=1, so no browser or tray opens. OZEN_SCREENSHOTS=<dir> saves screenshots.
 #![cfg(not(target_os = "macos"))]
 mod browser;
+mod errors_browser;
 mod fix;
 mod http;
 mod mode_browser;
