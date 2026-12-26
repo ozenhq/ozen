@@ -2,7 +2,7 @@
   // `$`, `api`, `refresh`, `say`, `shown` and `UNANSWERED`), placed where the page's script marker is. Text is set with textContent only.
   const dlg = $('tag');
   let current = null; // the line id the dialog is for
-  let loading = false; // a clip request is running
+  let loading = null; // the line id whose clip is being fetched
   let audioUrl = null; // blob: URL of the clip being played; revoked when replaced or closed
 
   const note = (text, failed) => {
@@ -49,8 +49,8 @@
   };
 
   const play = async (id) => {
-    if (loading) return; // two cuts of one clip would write the same file
-    loading = true;
+    if (loading === id) return; // two cuts of one clip would write the same file
+    loading = id;
     note('Loading the line…');
     try {
       const r = await api('/api/clip?id=' + encodeURIComponent(id));
@@ -72,7 +72,7 @@
       console.error('GET /api/clip', e);
       if (here(id)) note(UNANSWERED, true);
     } finally {
-      loading = false;
+      if (loading === id) loading = null;
     }
   };
 
@@ -100,7 +100,7 @@
     }
     busy(false);
     await refresh();
-    if (err && here(id)) { note(err, true); focused?.focus(); }
+    if (err && here(id)) { note(err, true); focused?.focus({ preventScroll: true }); }
     else if (err) say(err, true);
     if (!dlg.open) back(id);
   };
