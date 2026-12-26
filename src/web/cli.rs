@@ -1,4 +1,5 @@
 //! Runs the ozen CLI for the panel: the commands its buttons, its tag and fix requests, and its watcher use.
+use crate::error;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::process::{Command, Stdio};
@@ -52,7 +53,7 @@ pub(super) fn read(args: &[&str]) -> io::Result<String> {
     if out.ok {
         Ok(out.out.trim().to_string())
     } else {
-        Err(io::Error::other(out.message()))
+        Err(io::Error::other(error::App::ChildFailed(out.message())))
     }
 }
 
