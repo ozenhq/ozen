@@ -209,7 +209,8 @@ background on the first start; until it's ready, people talking at once stay mer
 
 1. Install ffmpeg: `winget install Gyan.FFmpeg`, then open a new terminal.
 2. Download [`ozen-latest-windows-x64.zip`](https://pub-c924dc0ced674b94a6c670ac43ee914b.r2.dev/ozen-latest-windows-x64.zip)
-   ([release.yml](.github/workflows/release.yml) builds it for each `v*` tag on main). In PowerShell, unpack it into
+   ([release.yml](.github/workflows/release.yml) builds it for each `v*` tag on main, from the first tag after v0.4.2;
+   until then, build from source with `cargo build --release`). In PowerShell, unpack it into
    your home folder, so you have `$HOME\ozen`:
    `Expand-Archive -Force "$HOME\Downloads\ozen-latest-windows-x64.zip" -DestinationPath $HOME`.
    To upgrade, first quit `ozen app`, run `& "$HOME\ozen\target\release\ozen.exe" stop`, and wait until the same
