@@ -133,6 +133,7 @@
     current = id;
     busy(false);
     $('tag-line').textContent = shown.get(id).querySelector('p').textContent;
+    $('tag-body').append($('tag-new')); // the form may sit inside the menu that is about to be emptied
     $('tag-menu').replaceChildren();
     $('tag-new').hidden = true;
     $('tag-name').value = '';
