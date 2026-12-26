@@ -104,7 +104,13 @@ pub fn tick(
     };
     let failed = match run(&[verb]) {
         Ok(out) if out.ok => None,
-        Ok(out) => Some(error::App::AutoCommand(verb, out.reason())),
+        Ok(out) => {
+            let reason = out.reason();
+            if reason.is_none() {
+                print_crash(verb, &out);
+            }
+            Some(error::App::AutoCommand(verb, reason))
+        }
         Err(e) => Some(error::App::AutoCommand(verb, Some(e.to_string()))),
     };
     note(&mut lock(state).failed, failed);
@@ -130,8 +136,22 @@ fn check(
 ) -> Result<String, error::App> {
     match run(&[arg]) {
         Ok(out) if out.ok => Ok(out.out.trim().to_string()),
-        Ok(out) => Err(error::App::AutoCheck(what, out.reason())),
+        Ok(out) => {
+            let reason = out.reason();
+            if reason.is_none() {
+                print_crash(arg, &out);
+            }
+            Err(error::App::AutoCheck(what, reason))
+        }
         Err(e) => Err(error::App::AutoCheck(what, Some(e.to_string()))),
+    }
+}
+
+/// A failed command with no reason (it crashed): its full text goes to stderr, as `command` in web/mod.rs prints it.
+fn print_crash(verb: &str, out: &Out) {
+    let text = out.message();
+    if !text.is_empty() {
+        eprintln!("ozen app: ozen {verb}: {text}");
     }
 }
 
