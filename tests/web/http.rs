@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::net::TcpListener;
+use std::path::Path;
 
 #[test]
 fn requests_without_or_with_a_wrong_token_get_401() {
@@ -266,4 +267,130 @@ fn state_makes_no_network_call_however_many_lines() {
         Ok((_, from)) => panic!("the app connected to the speech server from {from}"),
         Err(e) => panic!("accept: {e}"),
     }
+}
+
+/// Line `i` of a transcript: `l<i>`, voiced when `voiced` (`ozen fix` takes only voiced lines).
+fn row(i: usize, voiced: bool) -> String {
+    let e = if voiced { json!([0.5]) } else { Value::Null };
+    json!({"id": format!("l{i:03}"), "t": 1_700_000_000.0 + i as f64 * 10.0, "spk": "a", "src": "room", "text": "hello there", "e": e}).to_string() + "\n"
+}
+
+/// A file of `dir`, as text.
+fn text(dir: &Path, name: &str) -> String {
+    fs::read_to_string(dir.join(name)).expect(name)
+}
+
+#[test]
+fn a_page_load_with_no_data_files_has_no_read_errors() {
+    let dir = folder(&[]);
+    let v = App::start(dir.path()).state();
+    assert_eq!(v["unreadable"], false);
+    assert!(!v["health"].to_string().contains("could not be read"));
+    assert_eq!(v["lines"].as_array().expect("lines").len(), 0);
+}
+
+#[test]
+fn a_bad_tags_file_is_a_warning_and_the_lines_still_show() {
+    let dir = folder(&[
+        ("lines.jsonl", row(0, false) + &row(1, false)),
+        ("tags.json", "{not json".to_string()),
+    ]);
+    let app = App::start(dir.path());
+    let v = app.state();
+    let health = v["health"].to_string();
+    assert_eq!(v["unreadable"], true);
+    assert!(health.contains("tags.json could not be read"), "{health}");
+    assert_eq!(v["lines"].as_array().expect("lines").len(), 2);
+    assert_eq!(v["controls"]["start"]["enabled"], true);
+    assert_eq!(text(dir.path(), "tags.json"), "{not json");
+}
+
+#[test]
+fn a_fix_with_a_bad_fixes_file_writes_nothing() {
+    let bad = "{not json";
+    let dir = folder(&[
+        ("lines.jsonl", row(0, true)),
+        ("fixes.json", bad.to_string()),
+    ]);
+    let app = App::start(dir.path());
+    let (auth, origin) = (app.bearer(), format!("http://127.0.0.1:{}", app.port));
+    let body = json!({"id": "l000", "text": "fixed"}).to_string();
+    let headers = [
+        ("Authorization", auth.as_str()),
+        ("Origin", origin.as_str()),
+    ];
+    let posted = send(app.port, "POST", "/api/fix", &headers, &body);
+    assert_ne!(posted.status, 200, "{}", posted.body);
+    assert_eq!(text(dir.path(), "fixes.json"), bad);
+}
+
+#[test]
+fn a_bad_row_is_left_out_and_counted_among_150_lines() {
+    let mut rows = String::new();
+    for i in 0..150 {
+        if i % 50 == 10 {
+            rows += "not json\n";
+        }
+        if i % 50 == 20 {
+            rows += "\n"; // blank: not a bad row
+        }
+        rows += &row(i, false);
+    }
+    rows += r#"{"id":"being-writt"#; // still being written: not counted
+    let dir = folder(&[("lines.jsonl", rows)]);
+    let app = App::start(dir.path());
+    let v = app.state();
+    let health = v["health"].to_string();
+    let lines = v["lines"].as_array().expect("lines");
+    assert_eq!(lines.len(), 150, "every good row shows");
+    assert_eq!(lines[0]["id"], "l000");
+    assert_eq!(lines[149]["id"], "l149");
+    assert!(health.contains("3 rows could not be read"), "{health}");
+    assert!(!health.contains("being-writt"), "{health}");
+}
+
+/// `ozen merge` of `other` into `mine`, on the built binary.
+fn ozen_merge(mine: &Path, other: &Path) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_ozen"))
+        .env("OZEN_DIR", mine)
+        .arg("merge")
+        .arg(other)
+        .output()
+        .expect("ozen merge runs")
+}
+
+#[test]
+fn merge_stops_at_a_bad_local_file_and_writes_nothing() {
+    let other = folder(&[("lines.jsonl", row(1, false))]);
+    let lines = row(5, false) + "not json\n";
+    let mine = folder(&[
+        ("lines.jsonl", lines.clone()),
+        ("tags.json", "{not json".to_string()),
+        ("vocab.txt", "Dana".to_string()),
+    ]);
+    let out = ozen_merge(mine.path(), other.path());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("tags.json could not be read"), "{stderr}");
+    assert_eq!(text(mine.path(), "lines.jsonl"), lines);
+    assert_eq!(text(mine.path(), "tags.json"), "{not json");
+    assert_eq!(text(mine.path(), "vocab.txt"), "Dana");
+}
+
+#[test]
+fn merge_drops_a_bad_row_and_merges_the_rest() {
+    let other = folder(&[("lines.jsonl", row(1, false))]);
+    let mine = folder(&[("lines.jsonl", row(0, false) + "not json\n")]);
+    let out = ozen_merge(mine.path(), other.path());
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let merged = text(mine.path(), "lines.jsonl");
+    assert!(
+        merged.contains("l000") && merged.contains("l001"),
+        "{merged}"
+    );
+    assert!(!merged.contains("not json"), "{merged}");
 }

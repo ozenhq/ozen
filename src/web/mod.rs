@@ -223,12 +223,24 @@ fn state(panel: &Panel) -> io::Result<Value> {
         .filter(|l| !l.trim().is_empty())
         .map(String::from)
         .collect();
+    // a data file that cannot be read is a warning too; its lines are not shown as an empty transcript
+    let mut transcript = panel::transcript_json("");
+    let errors = transcript["errors"].take();
+    let unreadable = errors.as_array().is_some_and(|e| !e.is_empty());
+    health.extend(
+        errors
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.as_str().map(String::from)),
+    );
     health.extend(mode::health(panel));
     Ok(json!({
         "status": status,
         "controls": panel::controls_json(&status, false),
         "health": health,
-        "lines": lines(),
+        "unreadable": unreadable,
+        "lines": lines(transcript["lines"].take()),
         "models": hearing::menu(Path::new("")),
         "auto": mode::status(panel),
     }))
@@ -242,9 +254,8 @@ fn voiced() -> HashSet<String> {
         .collect()
 }
 
-/// The transcript's lines, each with `fixable`.
-fn lines() -> Value {
-    let mut lines = panel::transcript_json("")["lines"].take();
+/// The transcript's lines (`lines`), each with `fixable`.
+fn lines(mut lines: Value) -> Value {
     let voiced = voiced();
     for line in lines.as_array_mut().into_iter().flatten() {
         line["fixable"] = json!(line["id"].as_str().is_some_and(|id| voiced.contains(id)));

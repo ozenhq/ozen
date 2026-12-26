@@ -1,8 +1,15 @@
 //! `ozen merge DIR`: what a sync will do, by hand. src/crdt.rs has the merge rules and the list of what's synced.
-use crate::crdt::{Row, merge_maps, merge_rows, parse_jsonl, write_atomic, write_atomic_then};
+#[cfg(test)]
+use crate::crdt::parse_jsonl; // merge_stall_tests.rs reads lines.jsonl with it
+use crate::crdt::{
+    Row, lenient, log_once, merge_maps, merge_rows, rows_of, try_read_json, try_read_rows,
+    write_atomic, write_atomic_then,
+};
+use crate::error::BadRead;
 use crate::mcp::{VOCAB, VOCAB_TXT, locked};
 use crate::places;
 use crate::platform::file_id;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -87,23 +94,35 @@ impl Synced {
 }
 
 /// The synced data in folder `d` ("" for this one, otherwise ending in '/'). A folder from before
-/// vocab.json has its words in vocab.txt.
+/// vocab.json has its words in vocab.txt. A file that cannot be read is logged and read as empty.
 pub fn read_synced(d: &str) -> Synced {
+    let small = read_small(d).unwrap_or_else(|e| {
+        log_once(e);
+        Synced::default()
+    });
     Synced {
-        lines: parse_jsonl(&fs::read_to_string(format!("{d}{LINES}")).unwrap_or_default()),
-        ..read_small(d)
+        lines: lenient(LINES, try_read_rows(&format!("{d}{LINES}"))).rows,
+        ..small
     }
 }
 
-/// `read_synced` without lines.jsonl: the small files, quick to read under the transcriber's lock.
-fn read_small(d: &str) -> Synced {
-    let map = |f: &str| -> Row {
-        serde_json::from_slice(&fs::read(format!("{d}{f}")).unwrap_or_default()).unwrap_or_default()
-    };
-    let vocab = if fs::metadata(format!("{d}{VOCAB}")).is_ok() {
-        map(VOCAB)
+/// The file `f` of folder `d` as `T`: missing is empty; unreadable or not a `T` is an error, which stops `apply`.
+fn strict<T: DeserializeOwned + Default>(d: &str, f: &'static str) -> Result<T, String> {
+    try_read_json(&format!("{d}{f}")).map_err(|e| BadRead(f, e).to_string())
+}
+
+/// `read_synced` without lines.jsonl: the small files, quick to read under the transcriber's lock. A file that
+/// exists but cannot be read or parsed is an error, so `apply` writes nothing over it.
+fn read_small(d: &str) -> Result<Synced, String> {
+    let vocab: Row = if fs::metadata(format!("{d}{VOCAB}")).is_ok() {
+        strict(d, VOCAB)?
     } else {
-        let words = fs::read_to_string(format!("{d}{VOCAB_TXT}")).unwrap_or_default();
+        let path = format!("{d}{VOCAB_TXT}");
+        let words = match fs::read_to_string(&path) {
+            Ok(w) => w,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(BadRead(VOCAB_TXT, e).to_string()),
+        };
         words
             .split([',', '\n'])
             .map(str::trim)
@@ -111,16 +130,13 @@ fn read_small(d: &str) -> Synced {
             .map(|w| (w.into(), json!(true)))
             .collect()
     };
-    Synced {
-        tags: map(TAGS),
-        fixes: map(FIXES),
+    Ok(Synced {
+        tags: strict(d, TAGS)?,
+        fixes: strict(d, FIXES)?,
         vocab,
-        places: serde_json::from_slice(
-            &fs::read(format!("{d}{}", places::FILE)).unwrap_or_default(),
-        )
-        .unwrap_or_default(),
+        places: strict(d, places::FILE)?,
         lines: vec![],
-    }
+    })
 }
 
 /// The file half of `merge_from`: merges `dir`'s synced files into the ones here (see `apply`).
@@ -147,7 +163,7 @@ pub struct Applied {
 /// the same isn't rewritten.
 pub fn apply(theirs: &Synced) -> Result<Applied, String> {
     let lock = locked()?;
-    let ours = read_small(""); // lines.jsonl is merged after, mostly without the lock
+    let ours = read_small("")?; // lines.jsonl is merged after, mostly without the lock
     let mut changed = false;
     for (f, mine, other) in [
         (TAGS, &ours.tags, &theirs.tags),
@@ -190,24 +206,25 @@ const TRIES: usize = 3;
 fn merge_lines(theirs: &[Row]) -> Result<(bool, usize), String> {
     let err = |e: std::io::Error| format!("{LINES}: {e}");
     for _ in 0..TRIES {
+        // bytes, not text: one bad row (even bad UTF-8) is dropped by `rows_of`, it does not fail the merge
         let (ino, text) = match fs::File::open(LINES) {
             Ok(mut f) => {
                 let m = f.metadata().map_err(err)?;
                 let Some(ino) = file_id(&m) else { break }; // no file identity here: merge under the lock
-                let mut t = String::new();
-                f.read_to_string(&mut t).map_err(err)?;
+                let mut t = Vec::new();
+                f.read_to_end(&mut t).map_err(err)?;
                 (Some(ino), t)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, String::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, Vec::new()),
             Err(e) => return Err(err(e)),
         };
         // an append caught mid-write comes back whole in the tail below
-        let cut = text.rfind('\n').map_or(0, |i| i + 1);
-        let mine = parse_jsonl(&text[..cut]);
+        let cut = text.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let mine = rows_of(LINES, &text[..cut]).rows;
         let lines = merge_rows(&mine, theirs);
         let changed = lines != merge_rows(&mine, &[]);
         let out = jsonl(&lines);
-        if out == text[..cut] {
+        if out.as_bytes() == &text[..cut] {
             return Ok((changed, lines.len()));
         }
         let ids: std::collections::HashSet<&str> = lines
@@ -221,17 +238,17 @@ fn merge_lines(theirs: &[Row]) -> Result<(bool, usize), String> {
             if !same || now.len() < cut as u64 {
                 return Ok(None);
             }
-            let mut tail = String::new();
+            let mut tail = Vec::new();
             lock.seek(SeekFrom::Start(cut as u64)).map_err(err)?;
-            lock.read_to_string(&mut tail).map_err(err)?;
-            let appended = parse_jsonl(&tail);
+            lock.read_to_end(&mut tail).map_err(err)?;
+            let appended = rows_of(LINES, &tail).rows;
             let edits_merged = appended
                 .iter()
                 .any(|r| ids.contains(r.get("id").and_then(Value::as_str).unwrap_or("")));
             if edits_merged {
                 return Ok(None);
             }
-            tmp.write_all(tail.as_bytes()).map_err(err)?;
+            tmp.write_all(&tail).map_err(err)?;
             Ok(Some((lock, appended.len())))
         })?;
         if let Some((_lock, appended)) = swapped {
@@ -239,9 +256,9 @@ fn merge_lines(theirs: &[Row]) -> Result<(bool, usize), String> {
         }
     }
     let mut lock = locked()?;
-    let mut text = String::new(); // under the lock: every line the transcriber has written
-    lock.read_to_string(&mut text).map_err(err)?;
-    let mine = parse_jsonl(&text);
+    let mut text = Vec::new(); // under the lock: every line the transcriber has written
+    lock.read_to_end(&mut text).map_err(err)?;
+    let mine = rows_of(LINES, &text).rows;
     let lines = merge_rows(&mine, theirs);
     let changed = lines != merge_rows(&mine, &[]);
     write_new(LINES, jsonl(&lines).as_bytes())?;

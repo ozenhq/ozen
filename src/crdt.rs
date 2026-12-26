@@ -46,6 +46,15 @@ use std::sync::OnceLock;
 // the permissions a replaced file keeps; the path resolves from bar's crate root too
 mod crdt_mode;
 
+#[path = "map_files.rs"]
+// the map files and JSONL readers: a file that cannot be read is an error, never empty (issue #269)
+mod map_files;
+#[cfg(test)]
+pub use map_files::{edit_map, live_map};
+pub use map_files::{
+    lenient, log_once, read_map, rows_of, try_read_json, try_read_map, try_read_rows, write_map,
+};
+
 pub type Row = Map<String, Value>;
 
 /// This Mac: 8 hex digits of its hardware UUID (stable, and not copied along with the ozen folder).
@@ -139,58 +148,6 @@ fn merged(a: &Value, b: &Value) -> Value {
     let mut x = reg(a);
     x.merge(reg(b));
     x.val
-}
-
-// ---- maps: tags.json, fixes.json, vocab.json ----
-
-/// An entry's value: None for a tombstone. A non-object is a value written before entries existed.
-fn value(e: &Value) -> Option<&Value> {
-    match e {
-        Value::Object(o) => o.get("val"),
-        x => Some(x),
-    }
-}
-
-/// The map's values, without tombstones: what readers want.
-pub fn live_map(raw: &Row) -> Row {
-    raw.iter()
-        .filter_map(|(k, e)| Some((k.clone(), value(e)?.clone())))
-        .collect()
-}
-
-fn read_raw(path: &str) -> Row {
-    fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
-}
-
-/// The live values of the map file at `path` (missing or unreadable: empty).
-pub fn read_map(path: &str) -> Row {
-    live_map(&read_raw(path))
-}
-
-/// The raw map after setting its live values to `live`: changed keys get a new version, dropped ones a tombstone.
-pub fn edit_map(mut raw: Row, live: &Row) -> Row {
-    let old = live_map(&raw);
-    for (k, x) in live.iter().filter(|(k, x)| old.get(*k) != Some(*x)) {
-        let v = stamp(raw.get(k));
-        raw.insert(k.clone(), json!({"v": v, "val": x}));
-    }
-    for k in old.keys().filter(|k| !live.contains_key(*k)) {
-        let v = stamp(raw.get(k));
-        raw.insert(k.clone(), json!({"v": v}));
-    }
-    raw
-}
-
-/// Save `live` as the map file at `path` (see `edit_map`).
-pub fn write_map(path: &str, live: &Row) -> Result<(), String> {
-    let raw = edit_map(read_raw(path), live);
-    write_atomic(
-        path,
-        (serde_json::to_string_pretty(&sorted(&Value::from(raw))).expect("json") + "\n").as_bytes(),
-    )
 }
 
 /// Replace the file at `path` so that a crash at any moment leaves the old file or the new one, never a truncated

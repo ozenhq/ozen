@@ -234,7 +234,8 @@ dialog h2 { margin-top: 0; }
 
   // Brings the list to the server's rows: moves and redraws only what differs, drops what left, and follows the
   // newest line while the person is at the bottom.
-  const lines = (rows) => {
+  // `unreadable`: a data file failed to read, so an empty list is not "No transcript yet" (the warnings say why)
+  const lines = (rows, unreadable) => {
     const list = $('lines');
     const root = document.documentElement;
     const atEnd = first || window.innerHeight + window.scrollY >= root.scrollHeight - 40;
@@ -269,7 +270,7 @@ dialog h2 { margin-top: 0; }
     });
     while (list.children.length > want.length) list.lastChild.remove();
     for (const id of shown.keys()) if (!ids.has(id)) shown.delete(id);
-    $('empty').hidden = rows.length > 0;
+    $('empty').hidden = rows.length > 0 || unreadable;
     if (atEnd && rows.length) window.scrollTo(0, root.scrollHeight);
     // announce only what comes after the first render
     if (first) requestAnimationFrame(() => list.setAttribute('aria-live', 'polite'));
@@ -305,7 +306,7 @@ dialog h2 { margin-top: 0; }
     }
     $('model').disabled = false;
     $('use-model').disabled = pending.has('model');
-    lines(s.lines);
+    lines(s.lines, s.unreadable);
   };
 
   // The status region is announced on change only.
