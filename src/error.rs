@@ -328,6 +328,22 @@ impl fmt::Display for FolderWrite {
 
 impl std::error::Error for FolderWrite {}
 
+/// A data file that exists but cannot be read or parsed: it is not shown as empty, and nothing is written over it.
+#[derive(Debug)]
+pub struct BadRead(pub &'static str, pub std::io::Error);
+
+impl fmt::Display for BadRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} could not be read, so it is not shown as empty and not changed: {}",
+            self.0, self.1
+        )
+    }
+}
+
+impl std::error::Error for BadRead {}
+
 /// Start or stop came while the last recorder had not exited yet.
 #[derive(Debug)]
 pub struct StillStopping;

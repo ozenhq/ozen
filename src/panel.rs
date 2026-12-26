@@ -2,11 +2,13 @@
 //! (`ozen tag-menu`, src/tag_menu.rs), the lines Review asks about (`ozen unsure`), the control buttons (`ozen controls`) and the
 //! transcript itself with its timeline and footer (`ozen transcript`).
 //! The menu bar app (src/bin/bar) only draws these.
+use crate::error::BadRead;
 use crate::fixes::read;
 use crate::ignore::is_ignored;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
+use std::io;
 
 type Row = Map<String, Value>;
 
@@ -20,16 +22,17 @@ const REVIEW_AGE: f64 = 600.0; // after 10 minutes nobody remembers who said wha
 const SHOWN: usize = 400; // transcript lines in the panel
 const HISTORY: usize = 5000; // lines.jsonl rows the timeline spans
 
-/// Every transcript line the panel shows: all of lines.jsonl (notes too) but the old echoes in junk.json.
+/// Every transcript line the panel shows: all of lines.jsonl (notes too) but the old echoes in junk.json. A file
+/// that cannot be read is logged and read as empty (`transcript_json` reports it).
 pub(crate) fn rows() -> Vec<Row> {
-    let junk: BTreeSet<String> = fs::read(JUNK)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    fs::read_to_string(LINES)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Row>(l).ok())
+    let junk: BTreeSet<String> = crate::crdt::lenient(JUNK, crate::crdt::try_read_json(JUNK));
+    let all = crate::crdt::lenient(LINES, crate::crdt::try_read_rows(LINES)).rows;
+    visible(all, &junk)
+}
+
+/// The rows the panel shows: live, with an id, and not in `junk`.
+fn visible(all: Vec<Row>, junk: &BTreeSet<String>) -> Vec<Row> {
+    all.into_iter()
         .filter(|r| {
             crate::crdt::is_live(r)
                 && r.get("id")
@@ -268,61 +271,86 @@ fn local(t: f64) -> chrono::DateTime<chrono::Local> {
         .with_timezone(&chrono::Local)
 }
 
-/// `ozen transcript [PENDING]`: see `transcript`.
+/// Reads `r` for the panel: a file that cannot be read is named in `errors` (and logged once) and reads as empty.
+fn or_empty<T: Default>(errors: &mut Vec<String>, file: &'static str, r: io::Result<T>) -> T {
+    r.unwrap_or_else(|e| {
+        let msg = BadRead(file, e).to_string();
+        crate::crdt::log_once(msg.clone());
+        errors.push(msg);
+        T::default()
+    })
+}
+
+/// `file` with the panel's `pending` values for `key` ("tags" or "fixes") laid over it.
+fn with_pending(file: &Row, pending: &Row, key: &str) -> Row {
+    let mut m = file.clone();
+    if let Some(p) = pending.get(key).and_then(Value::as_object) {
+        m.extend(p.clone());
+    }
+    m
+}
+
+/// `ozen transcript [PENDING]`: see `transcript`. `errors` names each file that cannot be read and each row that
+/// is left out. The first error also goes to `footer`, which the menu bar shows.
 pub fn transcript_json(pending: &str) -> Value {
     let pending: Row = serde_json::from_str(pending).unwrap_or_default();
-    let merged = |file: &str, key: &str| {
-        let mut m = crate::crdt::read_map(file);
-        if let Some(p) = pending.get(key).and_then(Value::as_object) {
-            m.extend(p.clone());
-        }
-        m
-    };
-    let (tags, fixes) = (merged(TAGS, "tags"), merged("fixes.json", "fixes"));
-    let raw_text = fs::read_to_string(LINES).unwrap_or_default();
-    let all: Vec<&str> = raw_text.split('\n').filter(|l| !l.is_empty()).collect();
+    let mut errors = vec![];
+    let tags_file: Row = or_empty(&mut errors, TAGS, crate::crdt::try_read_map(TAGS));
+    let fixes_file: Row = or_empty(
+        &mut errors,
+        "fixes.json",
+        crate::crdt::try_read_map("fixes.json"),
+    );
+    let file = or_empty(&mut errors, LINES, crate::crdt::try_read_rows(LINES));
+    if !file.bad.is_empty() {
+        errors.push(format!(
+            "{LINES}: {} rows could not be read and are left out",
+            file.bad.len()
+        ));
+    }
+    let junk: BTreeSet<String> = or_empty(&mut errors, JUNK, crate::crdt::try_read_json(JUNK));
+    let stats: Row = or_empty(&mut errors, STATS, crate::crdt::try_read_json(STATS));
+    let labels: Row = or_empty(&mut errors, LABELS, crate::crdt::try_read_json(LABELS));
+    let (tags, fixes) = (
+        with_pending(&tags_file, &pending, "tags"),
+        with_pending(&fixes_file, &pending, "fixes"),
+    );
+    let all = file.rows;
     let raw: Vec<Row> = all[all.len().saturating_sub(HISTORY)..]
         .iter()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .filter(crate::crdt::is_live)
+        .filter(|r| crate::crdt::is_live(r))
+        .cloned()
         .collect();
-    let junk: BTreeSet<String> = fs::read(JUNK)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    let threshold = read(STATS).get("threshold").and_then(Value::as_f64);
+    let shown = visible(all, &junk);
+    let threshold = stats.get("threshold").and_then(Value::as_f64);
     // Review leaves out lines the panel just tagged (unsure() only knows the written tags)
-    let unsure: Vec<Value> = unsure(
-        &rows(),
-        &crate::crdt::read_map(TAGS),
-        &read(LABELS),
-        threshold,
-    )
-    .into_iter()
-    .filter(|u| {
-        u["id"].as_str().is_some_and(|id| {
-            !pending
-                .get("tags")
-                .and_then(|t| t.get(id))
-                .and_then(Value::as_str)
-                .is_some_and(|n| !n.is_empty())
+    let unsure: Vec<Value> = unsure(&shown, &tags_file, &labels, threshold)
+        .into_iter()
+        .filter(|u| {
+            u["id"].as_str().is_some_and(|id| {
+                !pending
+                    .get("tags")
+                    .and_then(|t| t.get(id))
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| !n.is_empty())
+            })
         })
-    })
-    .collect();
-    let mut v = transcript(
-        &raw,
-        &junk,
-        &tags,
-        &read(LABELS),
-        &fixes,
-        &unsure,
-        &read(STATS),
-    );
+        .collect();
+    let mut v = transcript(&raw, &junk, &tags, &labels, &fixes, &unsure, &stats);
     // a big exchange with another Mac shows its progress instead, until it's done (OFE-78)
     let progress = crate::sync::progress::read_at(crate::sync::status::now());
-    if let Some(s) = progress.as_ref().and_then(crate::sync::progress::line) {
-        v["footer"] = json!(format!("  {s}"));
+    let progress = progress.as_ref().and_then(crate::sync::progress::line);
+    // the first error stays in the footer, also while the progress shows
+    let footer: Vec<String> = errors
+        .first()
+        .cloned()
+        .into_iter()
+        .chain(progress)
+        .collect();
+    if !footer.is_empty() {
+        v["footer"] = json!(format!("  {}", footer.join(" · ")));
     }
+    v["errors"] = json!(errors);
     v
 }
 
