@@ -97,4 +97,9 @@ jobs:
       # -A dead_code: items only macOS uses are dead here by design.
       - run: cargo clippy --all-targets -- -D warnings -A dead_code
       - run: cargo check --all-targets
+      # The build release.yml ships, which otherwise runs only on a tag.
+      - run: scripts/test-gate.sh run release-build cargo build --release
+        shell: bash
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
       - run: cargo nextest run --no-fail-fast

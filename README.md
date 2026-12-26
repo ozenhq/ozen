@@ -205,6 +205,25 @@ with a local self-signed certificate (created once in `~/Library/Keychains/ozen-
 permissions survive rebuilds. The Whisper and ECAPA models download on first use. The MossFormer2 separator (~640MB) downloads in the
 background on the first start; until it's ready, people talking at once stay merged in one line.
 
+## Install on Windows
+
+1. Install ffmpeg: `winget install Gyan.FFmpeg`, then open a new terminal.
+2. Download [`ozen-latest-windows-x64.zip`](https://pub-c924dc0ced674b94a6c670ac43ee914b.r2.dev/ozen-latest-windows-x64.zip)
+   ([release.yml](.github/workflows/release.yml) builds it for each `v*` tag on main, from the first tag after v0.4.2;
+   until then, build from source with `cargo build --release`). In PowerShell, unpack it into
+   your home folder, so you have `$HOME\ozen`:
+   `Expand-Archive -Force "$HOME\Downloads\ozen-latest-windows-x64.zip" -DestinationPath $HOME`.
+   To upgrade, first quit `ozen app`, run `& "$HOME\ozen\target\release\ozen.exe" stop`, and wait until the same
+   command with `status` says `stopped`. Unpacking replaces `vocab.txt`: copy it first if you edited it.
+3. In PowerShell, run `cd $HOME\ozen\target\release`. The binaries are not signed: if Windows blocks one, press
+   **More info > Run anyway**.
+4. Choose the speech model: `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add the
+   model's name after the URL if it needs one). Without this step ozen downloads Whisper and runs it here.
+5. `.\ozen.exe start` records and transcribes into `transcript.txt`; `.\ozen.exe stop` ends it. `.\ozen.exe app`
+   opens the panel.
+
+This build has not been tried on real Windows audio hardware.
+
 ## Windows and Linux panel
 
 On Windows and Linux, `ozen app` serves a panel on `127.0.0.1` and prints its address, with the token after `#`.
