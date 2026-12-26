@@ -147,8 +147,9 @@ fn assert_transcript(dir: &Path) {
             .map(str::to_string)
             .collect::<Vec<_>>()
     };
-    wait_for(dir, "no two lines in transcript.txt", || {
-        prepared().len() >= 2
+    // lines.jsonl is written after transcript.txt, so both lines are complete once it has two
+    wait_for(dir, "no two lines transcribed", || {
+        fs::read_to_string(dir.join("lines.jsonl")).is_ok_and(|s| s.matches('\n').count() >= 2)
     });
     let mut lines = prepared();
     lines.sort_by_key(|l| l.contains("(room)"));
