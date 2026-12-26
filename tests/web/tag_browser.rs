@@ -1,0 +1,150 @@
+//! The tag dialog in a real browser: the keyboard opens it, Play loads the clip, a new name tags the line, focus
+//! returns to the speaker, the dialog fits a phone width, Escape closes it, and no API request fails.
+use crate::browser::{browser, eval, screenshot, set_width, wait_for};
+use crate::support::{App, fixture};
+use headless_chrome::Tab;
+use serde_json::Value;
+use std::fs;
+
+/// Focuses the dialog's first button whose text starts with `start`, then presses Enter on it.
+fn press(tab: &Tab, start: &str) {
+    let expr = format!(
+        "(() => {{ const b = [...document.querySelectorAll('#tag button')].find(b => b.textContent.startsWith({})); if (b) b.focus(); return !!b; }})()",
+        serde_json::to_string(start).expect("a string")
+    );
+    assert_eq!(
+        eval(tab, &expr),
+        Value::Bool(true),
+        "no dialog button: {start}"
+    );
+    tab.press_key("Enter").expect("enter");
+}
+
+/// Focuses line `id`'s speaker button, as Tab would, and presses Enter on it.
+fn open_dialog(tab: &Tab, id: &str) {
+    eval(
+        tab,
+        &format!("document.querySelector('#lines li[data-id=\"{id}\"] .speaker').focus()"),
+    );
+    tab.press_key("Enter").expect("enter");
+    wait_for(
+        tab,
+        "the menu",
+        "document.querySelectorAll('#tag-menu button').length > 0",
+    );
+}
+
+#[test]
+fn the_speaker_opens_a_dialog_that_tags_and_returns_focus() {
+    let dir = fixture();
+    fs::create_dir(dir.path().join("clips")).expect("clips folder");
+    fs::write(dir.path().join("clips/l499.m4a"), "fake audio").expect("clip");
+    let app = App::start(dir.path());
+    let browser = browser();
+    let tab = browser.new_tab().expect("a tab");
+    tab.navigate_to(&app.url)
+        .expect("navigate")
+        .wait_until_navigated()
+        .expect("load");
+    wait_for(
+        &tab,
+        "400 transcript lines",
+        "document.querySelectorAll('#lines li.line').length === 400",
+    );
+    assert_eq!(
+        eval(
+            &tab,
+            "document.querySelector('#lines li[data-id=\"l499\"] .speaker').getAttribute('aria-label').endsWith('change who said this line')"
+        ),
+        true
+    );
+
+    // Keyboard: Enter on the speaker opens the dialog, and its first entry has the focus.
+    open_dialog(&tab, "l499");
+    assert_eq!(eval(&tab, "document.getElementById('tag').open"), true);
+    assert_eq!(
+        eval(&tab, "document.activeElement.parentElement.id"),
+        "tag-menu"
+    );
+    screenshot(&tab, "dialog-desktop.png");
+
+    // Play: the clip plays from a blob: URL.
+    press(&tab, "▶ Play");
+    wait_for(
+        &tab,
+        "the audio source",
+        "document.getElementById('tag-audio').src.startsWith('blob:')",
+    );
+    assert_eq!(
+        eval(&tab, "document.getElementById('tag-audio').hidden"),
+        false
+    );
+
+    // New person: the name field gets the focus; the typed name tags the line and closes the dialog.
+    press(&tab, "New person");
+    wait_for(
+        &tab,
+        "the name field",
+        "!document.getElementById('tag-new').hidden && document.activeElement.id === 'tag-name'",
+    );
+    tab.type_str("Dana").expect("type");
+    tab.press_key("Enter").expect("submit");
+    wait_for(
+        &tab,
+        "the dialog closed",
+        "!document.getElementById('tag').open",
+    );
+    wait_for(
+        &tab,
+        "the new speaker",
+        "document.querySelector('#lines li[data-id=\"l499\"] .speaker').textContent.startsWith('Dana')",
+    );
+    let tags = fs::read_to_string(dir.path().join("tags.json")).expect("tags.json");
+    let tags: Value = serde_json::from_str(&tags).expect("JSON");
+    assert_eq!(tags["l499"]["val"], "Dana", "saved on disk");
+    wait_for(
+        &tab,
+        "focus back on the line",
+        "document.activeElement.classList.contains('speaker') && document.activeElement.closest('li').dataset.id === 'l499'",
+    );
+
+    // Phone width: the dialog fits 360px and does not scroll sideways; Escape closes it and stops the clip.
+    open_dialog(&tab, "l499");
+    set_width(&tab, 360);
+    wait_for(
+        &tab,
+        "no horizontal scroll",
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth",
+    );
+    assert_eq!(
+        eval(
+            &tab,
+            "document.getElementById('tag').getBoundingClientRect().right <= window.innerWidth"
+        ),
+        true
+    );
+    screenshot(&tab, "dialog-phone-360.png");
+    tab.press_key("Escape").expect("escape");
+    wait_for(
+        &tab,
+        "the dialog closed by Escape",
+        "!document.getElementById('tag').open",
+    );
+    assert_eq!(
+        eval(&tab, "document.getElementById('tag-audio').hidden"),
+        true
+    );
+    wait_for(
+        &tab,
+        "focus back after Escape",
+        "document.activeElement.classList.contains('speaker') && document.activeElement.closest('li').dataset.id === 'l499'",
+    );
+
+    // Every request the page made was answered with 200.
+    let codes = eval(
+        &tab,
+        "JSON.stringify(performance.getEntriesByType('resource').filter(e => e.name.includes('/api/')).map(e => e.responseStatus))",
+    );
+    let codes: Vec<Value> = serde_json::from_str(codes.as_str().expect("a string")).expect("JSON");
+    assert!(codes.iter().all(|c| *c == 200), "failed request: {codes:?}");
+}
