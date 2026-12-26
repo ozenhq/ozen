@@ -79,3 +79,24 @@ fn records_chunks_then_pauses() {
     assert_eq!(wavs(&chunks.join(".partial")), 0);
     assert!(!dir.path().join(".rec-stop").exists());
 }
+
+#[test]
+fn record_then_stop_starts_no_transcriber() {
+    let dir = tempfile::tempdir().unwrap();
+    let release = dir.path().join("target/release");
+    fs::create_dir_all(&release).unwrap();
+    fs::copy(assert_cmd::cargo::cargo_bin("rec"), release.join("rec.exe")).unwrap();
+    let _pause = Pause(dir.path());
+
+    ozen(dir.path(), &["record"]);
+    assert!(
+        wait_for(Duration::from_secs(30), || ozen(dir.path(), &["status"])
+            == "recording"),
+        "the recorder never reported recording"
+    );
+    ozen(dir.path(), &["stop"]);
+    assert_eq!(ozen(dir.path(), &["status"]), "stopped");
+    assert!(!dir.path().join(".rec-stop").exists());
+    assert!(!dir.path().join(".record-only").exists());
+    assert!(!dir.path().join(".transcriber-started").exists());
+}

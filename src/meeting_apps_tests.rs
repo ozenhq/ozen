@@ -84,3 +84,22 @@ fn copes_with_500_processes() {
     assert_eq!(pick(&procs, &[]), Some(("Zoom", 499)));
     assert_eq!(pick(&procs, &[500]), Some(("Teams", 500)));
 }
+
+#[test]
+fn two_trees_of_one_app_pick_the_same_root_in_any_order() {
+    // the second tree's child has the lowest pid: the root decides, not the process
+    let mut procs = vec![
+        p(60, None, "chrome.exe"),
+        p(10, Some(60), "chrome.exe"),
+        p(20, None, "chrome.exe"),
+    ];
+    assert_eq!(pick(&procs, &[]), Some(("Chrome", 20)));
+    procs.reverse();
+    assert_eq!(pick(&procs, &[]), Some(("Chrome", 20)));
+}
+
+#[test]
+fn the_recorder_is_never_a_meeting_app() {
+    let procs = [p(5, None, "chrome.exe"), p(9, Some(5), "rec.exe")];
+    assert_eq!(app_of(&procs, 9), None);
+}

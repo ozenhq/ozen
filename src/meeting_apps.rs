@@ -29,6 +29,10 @@ fn app_named(name: &str) -> Option<&'static str> {
 pub fn app_of(procs: &[Proc], pid: u32) -> Option<(&'static str, u32)> {
     let get = |pid: u32| procs.iter().find(|p| p.pid == pid);
     let mut p = get(pid)?;
+    // the recorder holds the mic too, and its parent has exited: that pid may belong to a meeting app by now
+    if p.name.eq_ignore_ascii_case("rec.exe") {
+        return None;
+    }
     let mut steps = 0;
     let app = loop {
         if let Some(app) = app_named(&p.name) {
@@ -57,8 +61,12 @@ pub fn pick(procs: &[Proc], mic_pids: &[u32]) -> Option<(&'static str, u32)> {
         .find_map(|&pid| app_of(procs, pid))
         .or_else(|| {
             APPS.iter().find_map(|(exe, _)| {
-                let p = procs.iter().find(|p| p.name.eq_ignore_ascii_case(exe))?;
-                app_of(procs, p.pid)
+                // the lowest root, not the first listed: the list's order changes from scan to scan
+                procs
+                    .iter()
+                    .filter(|p| p.name.eq_ignore_ascii_case(exe))
+                    .filter_map(|p| app_of(procs, p.pid))
+                    .min_by_key(|&(_, root)| root)
             })
         })
 }
