@@ -38,6 +38,10 @@ fixes/
 places.json
 ignore.json
 
+# the panel's record mode (Always or Meetings) and the temp file it is written through
+record-mode
+record-mode.tmp
+
 # voiceprints live in their own private repo (tupe12334/voices-embedding-registry)
 voices/
 
