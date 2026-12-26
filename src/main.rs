@@ -544,10 +544,11 @@ fn main() {
             if Path::new(PROCESSING).exists() && !running(PROCESS) {
                 let _ = fs::remove_file(PROCESSING); // its helper was killed
             }
-            // read before the process scan: `stop` removes it once the recorder has exited
+            // read before and after the process scan: `stop` removes it once the recorder has exited, `record`
+            // creates it before it starts one
             let record_only = Path::new(RECORD_ONLY).exists();
             let state = if running(REC) {
-                if !record_only {
+                if !record_only && !Path::new(RECORD_ONLY).exists() {
                     restart_dead_transcriber();
                 }
                 "recording"

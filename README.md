@@ -213,9 +213,10 @@ Open panel, Quit; Quit stops recording). The panel shows the status, warnings, t
 speech model, and it can set a speech server. One `ozen app` runs per folder. Each run makes a new token; requests
 without it, or from another host or origin, are refused.
 
-Recording works on Windows only, so on Linux Start and Resume show a message. On Windows the call is captured from
+Of these two, only Windows records; on Linux Start and Resume show a message. On Windows the call is captured from
 the default output device: without per-app capture, or with a meeting app ozen doesn't know, a call played on a
-separate communications device is not recorded. Not on Windows or Linux yet: tagging, fixing, the timeline and meetings; an installer or Start menu entry.
+separate communications device is not recorded. Not on Windows or Linux yet: tagging, fixing, the timeline and
+meetings; an installer or Start menu entry.
 The tray and the browser opening are only compiled on Windows (in CI), not yet run on a real Windows machine.
 
 ## Sync
