@@ -51,6 +51,7 @@ mod crdt_mode;
 mod map_files;
 #[cfg(test)]
 pub use map_files::{edit_map, live_map};
+#[allow(unused_imports)] // the menu bar app compiles this file and uses none of these
 pub use map_files::{
     lenient, log_once, read_map, rows_of, try_read_json, try_read_map, try_read_rows, write_map,
 };
