@@ -136,6 +136,12 @@ pub enum App {
     Running,
     Lock(std::io::Error),
     Listen(std::io::Error),
+    AddressNotShown(std::io::Error),
+    /// (the status code, the cause)
+    ReplyNotSent(u16, std::io::Error),
+    /// ShellExecuteW's code. Never the URL: it holds the token.
+    #[cfg(windows)]
+    NoBrowser(usize),
     Forbidden,
     Unauthorized,
     NotFound,
@@ -204,6 +210,16 @@ impl fmt::Display for App {
                 f,
                 "ozen app could not start: it cannot listen on 127.0.0.1: {e}. Check your firewall"
             ),
+            Self::AddressNotShown(e) if cfg!(windows) => {
+                write!(f, "the panel address was not written ({e}): open it from the tray icon")
+            }
+            Self::AddressNotShown(e) => write!(
+                f,
+                "ozen app stopped: its address was not written ({e}). Run it again with its output open"
+            ),
+            Self::ReplyNotSent(code, e) => write!(f, "the reply with status {code} was not sent: {e}"),
+            #[cfg(windows)]
+            Self::NoBrowser(code) => write!(f, "could not open the browser (code {code})"),
             Self::Forbidden => {
                 f.write_str("Ozen refused this address: open the exact URL that `ozen app` printed")
             }

@@ -57,12 +57,11 @@ pub fn run() {
     let url = format!("http://127.0.0.1:{port}/#{token}");
     // the URL holds the token: a failure is logged without it
     if let Err(e) = writeln!(io::stdout(), "{url}").and_then(|()| io::stdout().flush()) {
-        log::error(format_args!(
-            "the panel address was not written to stdout: {e}"
-        ));
+        let e = error::App::AddressNotShown(e);
         if !cfg!(windows) {
-            exit(1); // no address, no panel: the lock must not stay held
+            stop(&e); // no address, no panel: the lock must not stay held
         }
+        log::error(e);
     }
     let (wake, woken) = mpsc::channel();
     let panel = Arc::new(Panel {
@@ -123,9 +122,7 @@ fn answer(mut req: Request, panel: &Panel) {
         .with_header(header("Content-Security-Policy", CSP))
         .with_header(header("Referrer-Policy", "no-referrer"));
     if let Err(e) = req.respond(res) {
-        log::error(format_args!(
-            "the reply with status {code} was not sent: {e}"
-        ));
+        log::error(error::App::ReplyNotSent(code, e));
     }
 }
 

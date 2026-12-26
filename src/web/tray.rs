@@ -135,12 +135,12 @@ pub fn open(url: &str) {
     };
     // 32 or less is ShellExecuteW's way to say it failed
     if done as usize <= 32 {
-        let url = url.to_string();
+        let (url, code) = (url.to_string(), done as usize);
         thread::spawn(move || {
             // the URL holds the token: it is shown in the box, never logged
             alert(
                 &format!("Ozen could not open your browser. Open this address yourself: {url}"),
-                "could not open the browser",
+                error::App::NoBrowser(code),
             );
         });
     }
