@@ -212,7 +212,7 @@ fn state(panel: &Panel) -> io::Result<Value> {
     let status = status?;
     // a failed health check is a warning: the buttons, Stop above all, must keep working
     let health = health
-        .map_err(|_| io::Error::other("the health check panicked"))
+        .map_err(|_| io::Error::other(error::App::HealthPanic))
         .and_then(|h| h)
         .unwrap_or_else(|e| {
             eprintln!("ozen app: {e}");
