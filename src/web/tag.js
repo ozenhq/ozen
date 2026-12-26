@@ -4,6 +4,13 @@
   let current = null; // the line id the dialog is for
   let loading = null; // the line id whose clip is being fetched
   let audioUrl = null; // blob: URL of the clip being played; revoked when replaced or closed
+  let review = []; // the Review ids of the last state, most uncertain first (show() sets them)
+
+  // "Review N": how many unsure lines still wait. Review has no lines to ask about: disabled.
+  const reviewButton = () => {
+    $('review').textContent = review.length ? 'Review ' + review.length : 'Review';
+    $('review').disabled = review.length === 0;
+  };
 
   const note = (text, failed) => {
     $('tag-state').textContent = text;
@@ -170,6 +177,13 @@
   $('lines').addEventListener('click', (e) => {
     const b = e.target.closest('.speaker');
     if (b) open(b.closest('li').dataset.id);
+  });
+  // the most uncertain line: shown, then its dialog; a line that left the list is no line to open
+  $('review').addEventListener('click', () => {
+    const id = review[0];
+    if (!shown.has(id)) return;
+    shown.get(id).scrollIntoView({ block: 'start' });
+    open(id);
   });
   // a blank name is not a tag: Clear tag is the menu's own entry
   $('tag-new').addEventListener('submit', (e) => {

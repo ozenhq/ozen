@@ -230,7 +230,7 @@ On Windows and Linux, `ozen app` serves a panel on `127.0.0.1` and prints its ad
 Open that address in a browser. On Windows it also opens the browser and adds a tray icon (Start, Pause, Stop,
 Open panel, Quit; Quit stops recording). The panel shows the status, warnings, the transcript and the speech model,
 and it can set a speech server. Click a line's speaker to say who said it: the dialog plays the line, and tags a
-person, a new name, an ignored voice, or clears the tag. Click a line's text to fix it; empty text removes the fix. One `ozen app` runs per folder. Each run makes a new token; requests without it, or from another host or origin,
+person, a new name, an ignored voice, or clears the tag. Click a line's text to fix it; empty text removes the fix. An orange ? marks a line ozen is unsure about; Review N counts those still waiting (ten minutes each) and opens the most uncertain one. One `ozen app` runs per folder. Each run makes a new token; requests without it, or from another host or origin,
 are refused.
 
 The **Record** control under the buttons sets the record mode, saved in the folder. **Always** (the default) starts
