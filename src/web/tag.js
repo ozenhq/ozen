@@ -4,6 +4,14 @@
   let current = null; // the line id the dialog is for
   let loading = null; // the line id whose clip is being fetched
   let audioUrl = null; // blob: URL of the clip being played; revoked when replaced or closed
+  let review = []; // the Review ids of the last state, most uncertain first (show() sets them)
+  let fromReview = false; // Review opened the dialog: after a tag, focus goes back to it for the next line
+
+  // "Review N": how many unsure lines still wait. Review has no lines to ask about: disabled.
+  const reviewButton = () => {
+    $('review').textContent = review.length ? 'Review ' + review.length : 'Review';
+    $('review').disabled = review.length === 0;
+  };
 
   const note = (text, failed) => {
     $('tag-state').textContent = text;
@@ -84,6 +92,7 @@
     busy(true);
     note('Saving the tag…');
     let err = '';
+    const queued = fromReview;
     try {
       const r = await api('/api/tag', 'POST', body);
       const text = await r.text();
@@ -102,7 +111,7 @@
     await refresh();
     if (err && here(id)) { note(err, true); focused?.focus({ preventScroll: true }); }
     else if (err) say(err, true);
-    if (!dlg.open) back(id);
+    if (!dlg.open) (queued && !err && !$('review').disabled ? $('review').focus({ preventScroll: true }) : back(id));
   };
 
   // The name form opens directly under the "New person…" entry that was chosen.
@@ -169,7 +178,17 @@
 
   $('lines').addEventListener('click', (e) => {
     const b = e.target.closest('.speaker');
-    if (b) open(b.closest('li').dataset.id);
+    if (!b) return;
+    fromReview = false;
+    open(b.closest('li').dataset.id);
+  });
+  // the most uncertain line: shown, then its dialog; a line that left the list is no line to open
+  $('review').addEventListener('click', () => {
+    const id = review[0];
+    if (!shown.has(id)) return;
+    shown.get(id).scrollIntoView({ block: 'start' });
+    fromReview = true;
+    open(id);
   });
   // a blank name is not a tag: Clear tag is the menu's own entry
   $('tag-new').addEventListener('submit', (e) => {

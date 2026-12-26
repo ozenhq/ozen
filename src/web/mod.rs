@@ -224,11 +224,13 @@ fn state(panel: &Panel) -> io::Result<Value> {
         .map(String::from)
         .collect();
     health.extend(mode::health(panel));
+    let (shown, review) = lines();
     Ok(json!({
         "status": status,
         "controls": panel::controls_json(&status, false),
         "health": health,
-        "lines": lines(),
+        "lines": shown,
+        "review": review,
         "models": hearing::menu(Path::new("")),
         "auto": mode::status(panel),
     }))
@@ -242,14 +244,24 @@ fn voiced() -> HashSet<String> {
         .collect()
 }
 
-/// The transcript's lines, each with `fixable`.
-fn lines() -> Value {
-    let mut lines = panel::transcript_json("")["lines"].take();
+/// The transcript's lines, each with `fixable`, and the ids Review asks about now (most uncertain first): the
+/// unsure lines whose `until` is not past yet. Both come from one `transcript_json` call.
+fn lines() -> (Value, Vec<String>) {
+    let mut t = panel::transcript_json("");
+    let mut lines = t["lines"].take();
     let voiced = voiced();
     for line in lines.as_array_mut().into_iter().flatten() {
         line["fixable"] = json!(line["id"].as_str().is_some_and(|id| voiced.contains(id)));
     }
-    lines
+    let now = chrono::Utc::now().timestamp() as f64;
+    let review = t["review"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|u| u["until"].as_f64().is_some_and(|until| until >= now))
+        .filter_map(|u| u["id"].as_str().map(String::from))
+        .collect();
+    (lines, review)
 }
 
 /// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's
