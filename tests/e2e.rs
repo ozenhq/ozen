@@ -6,8 +6,7 @@ use assert_cmd::Command;
 use serde_json::{Value, json};
 use std::f32::consts::TAU;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::Stdio;
 use std::thread::sleep;
@@ -18,28 +17,12 @@ const ECAPA: &str = "models/ecapa/embedding_model.ckpt";
 
 /// A transcription server that answers `SAID` to every clip. Returns its URL.
 fn stub() -> String {
-    let server = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", server.local_addr().unwrap());
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr().to_ip().unwrap());
     std::thread::spawn(move || {
-        for conn in server.incoming() {
-            let mut conn = BufReader::new(conn.unwrap());
-            let (mut len, mut line) = (0, String::new());
-            while conn.read_line(&mut line).unwrap_or(0) > 2 {
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    len = v.trim().parse().unwrap();
-                }
-                line.clear();
-            }
-            let mut body = vec![0; len];
-            if conn.read_exact(&mut body).is_err() {
-                continue;
-            }
+        for request in server.incoming_requests() {
             let answer = json!({ "text": SAID }).to_string();
-            let _ = write!(
-                conn.get_mut(),
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
+            let _ = request.respond(tiny_http::Response::from_string(answer));
         }
     });
     url
@@ -118,10 +101,15 @@ struct Stop<'a>(&'a Path);
 
 impl Drop for Stop<'_> {
     fn drop(&mut self) {
+        // no assert: a panic in a drop during a panic aborts the test and hides the first failure
+        let stop = |args: &[&str]| {
+            let mut ozen = Command::cargo_bin("ozen").unwrap();
+            let _ = ozen.env("OZEN_DIR", self.0).args(args).output();
+        };
         if cfg!(windows) {
-            ozen(self.0, &["stop"]);
+            stop(&["stop"]);
         }
-        ozen(self.0, &["process", "stop"]);
+        stop(&["process", "stop"]);
     }
 }
 
@@ -129,7 +117,8 @@ fn wait_for(dir: &Path, what: &str, mut ok: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ok() {
         assert!(
-            start.elapsed() < Duration::from_secs(300),
+            // below nextest's 300 s kill, so this message and the Stop guard still run
+            start.elapsed() < Duration::from_secs(240),
             "{what}; status {}, start.log:\n{}",
             ozen(dir, &["status"]),
             fs::read_to_string(dir.join("start.log")).unwrap_or_default()
@@ -182,7 +171,10 @@ fn assert_mcp(dir: &Path) {
         let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         writeln!(to, "{request}").unwrap();
         let answer: Value = serde_json::from_str(&from.next().unwrap().unwrap()).unwrap();
-        assert!(answer["result"]["isError"] != true, "{method}: {answer}");
+        assert!(
+            answer["result"].is_object() && answer["result"]["isError"] != true,
+            "{method}: {answer}"
+        );
         answer["result"].clone()
     };
     ask(
@@ -215,13 +207,20 @@ fn process_transcribes_queued_chunks() {
     wait_for(dir.path(), "process did not finish", || {
         ozen(dir.path(), &["status"]) == "stopped"
     });
+    // the queue is drained now, so a late line from a noise chunk would show
+    let transcript = fs::read_to_string(dir.path().join("transcript.txt")).unwrap();
+    assert_eq!(transcript.lines().count(), 2, "{transcript}");
 }
 
 /// The whole Windows path: the real recorder (on a machine with no audio device it writes silence), the transcriber
-/// beside it, then `stop`.
+/// beside it, then `stop`. Only on CI: on a PC with audio devices it would record the real microphone.
 #[cfg(windows)]
 #[test]
 fn start_records_transcribes_and_stops() {
+    if std::env::var_os("CI").is_none() {
+        eprintln!("skipped: set CI=1 to run, it records from this PC's audio devices");
+        return;
+    }
     let dir = folder();
     let release = dir.path().join("target/release");
     fs::create_dir_all(&release).unwrap();
