@@ -28,19 +28,41 @@ pub(crate) fn mtime(m: &Metadata) -> (i64, i64) {
         })
 }
 
-/// Makes `c` start in its own process group (Unix) or detached from this console (Windows), so it outlives
+/// Makes `c` start in its own process group (Unix) or with no console window (Windows), so it outlives
 /// whoever started it: a closing shell, or the menu bar app.
 pub(crate) fn detach(c: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        c.creation_flags(DETACHED_PROCESS)
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000; // children such as ffmpeg get no window either
+        no_inherited_std_handles();
+        c.creation_flags(CREATE_NO_WINDOW)
     }
     #[cfg(not(windows))]
     {
         use std::os::unix::process::CommandExt;
         c.process_group(0)
+    }
+}
+
+/// Keeps this process's standard handles out of its children: a child that inherits a caller's pipe holds it open,
+/// so the caller never sees the end of the output.
+#[cfg(windows)]
+fn no_inherited_std_handles() {
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    const INVALID_HANDLE_VALUE: isize = -1;
+    unsafe extern "system" {
+        fn GetStdHandle(id: u32) -> *mut std::ffi::c_void;
+        fn SetHandleInformation(h: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+    for id in [-10i32, -11, -12] {
+        // SAFETY: plain values in, and a handle we only change the inherit flag of; a missing one is skipped.
+        unsafe {
+            let h = GetStdHandle(id as u32);
+            if !h.is_null() && h as isize != INVALID_HANDLE_VALUE {
+                SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
     }
 }
 

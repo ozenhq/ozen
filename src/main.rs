@@ -30,7 +30,7 @@ mod mcp;
 mod meeting_apps;
 mod meetings;
 mod merge;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod mic;
 mod one_at_a_time;
 mod overlap;
@@ -65,8 +65,9 @@ use std::time::Duration;
 
 const USAGE: &str = "\
 ozen control: start | pause | resume | stop | record | process | priority | model | models | status | health | look | fix | eval | compare | tag | ignore | play | tag-menu | mic | transcript | unsure | controls | voices | name | rename | forget | retrain | merge | sync | show | place | places | meetings | gather | live | open | app | bar | mcp
-macOS only (other systems say so): start, resume, record, pause's recorder, priority low|normal, play, look,
-mic, open, app, bar, dmg, the location in place/places, sync keys and pairing, and the menu bar record mode.
+macOS only (other systems say so): priority low|normal, play, look, open, app, bar, dmg, the location in
+place/places, sync keys and pairing, and the menu bar record mode. Windows records too: start, resume, record,
+pause, stop and mic work there.
 
   start/resume  record + transcribe
   pause         stop recording; transcriber stays loaded so resume is instant
@@ -136,13 +137,20 @@ mic, open, app, bar, dmg, the location in place/places, sync keys and pairing, a
   dmg APP OUT   pack APP (a built Ozen.app) into the release DMG at OUT
   mcp           MCP server on stdio: agents read and edit meetings, lines, speakers, places and vocab";
 
+#[cfg(target_os = "macos")] // only the macOS app bundle copies it
 const REC_BUILT: &str = "target/release/rec"; // src/bin/rec/main.rs, built by cargo alongside this CLI
 const LOCATE_BUILT: &str = "target/release/locate"; // src/bin/locate.rs
 const LOCATE_BIN: &str = "target/locator/locate";
 // Process command lines show a binary's path with `/` (Unix) or `\` (Windows, with `.exe`): both forms match.
 const LOCATE: &str = r"^target[/\\]locator[/\\]locate(\.exe)? watch"; // the watcher `place` keeps running
 // macOS lists a bare binary under its file name in Privacy & Security, so run a copy named ozen.
-const REC_BIN: &str = "target/recorder/ozen";
+const REC_BIN: &str = if cfg!(windows) {
+    r"target\release\rec.exe"
+} else {
+    "target/recorder/ozen"
+};
+const REC_STOP: &str = ".rec-stop"; // Windows has no SIGINT for the recorder: ozen writes this, the recorder removes it
+const NOT_SEPARATED: &str = "not-separated"; // Windows: call and computer audio can't be told apart on this version
 // The old path too, so pause/stop still reach a recorder started before the rename.
 const REC: &str = r"^target[/\\](recorder[/\\]ozen|release[/\\]rec)(\.exe)? chunks"; // anchored so the process scan never matches shells that merely mention the command
 // The Python transcriber too, so stop and restarts still reach one started before the port to Rust.
@@ -240,6 +248,35 @@ fn spawn_detached(c: &mut Command, out: Stdio, err: Stdio) {
         eprintln!("failed to start {c:?}: {e}");
         exit(1);
     }
+}
+
+/// Pause and stop: SIGINT makes the recorder flush its chunk first. Windows has no such signal, so ozen asks with a file.
+fn stop_recorder() {
+    if cfg!(windows) && running(REC) {
+        // a stop that was not asked for must not read as done: the recorder would go on
+        if let Err(e) = File::create(REC_STOP) {
+            eprintln!("{}", error::StopNotAsked(e));
+            exit(1);
+        }
+    } else {
+        signal(Signal::Interrupt, REC);
+    }
+}
+
+/// A recorder still stopping (on Windows it sees the request within 200 ms) must exit before another starts.
+fn wait_for_stop() {
+    for _ in 0..15 {
+        if !(Path::new(REC_STOP).exists() && running(REC)) {
+            break;
+        }
+        sleep(Duration::from_millis(200));
+    }
+    // Still up after 3 s: taking the request back would leave it to exit later with nothing started in its place.
+    if Path::new(REC_STOP).exists() && running(REC) {
+        eprintln!("{}", error::StillStopping);
+        exit(1);
+    }
+    let _ = fs::remove_file(REC_STOP);
 }
 
 fn chunks_waiting() -> usize {
@@ -359,8 +396,10 @@ fn main() {
     std::env::set_current_dir(root()).expect("cd to the ozen checkout");
     let app = format!("{}/Applications/Ozen.app", home());
     let name = std::env::args().nth(1).unwrap_or_default();
-    // these need macOS's menu bar, screen, microphone or app bundle tools: off macOS they stop here
-    if !cfg!(target_os = "macos") && ["bar", "dmg", "look", "mic", "open"].contains(&name.as_str())
+    // these need macOS's menu bar, screen or app bundle tools: off macOS they stop here (mic also works on Windows)
+    let macos_only = ["bar", "dmg", "look", "open"];
+    if !cfg!(target_os = "macos")
+        && (macos_only.contains(&name.as_str()) || (name == "mic" && !cfg!(windows)))
     {
         eprintln!("{}", error::Unsupported(&format!("ozen {name}")));
         exit(1);
@@ -368,6 +407,7 @@ fn main() {
     match name.as_str() {
         "start" | "resume" => {
             let _turn = starting();
+            wait_for_stop();
             rotate_log();
             if !prepare_rec() {
                 exit(1);
@@ -383,9 +423,10 @@ fn main() {
                 spawn_detached(cmd(REC_BIN).arg("chunks"), log().into(), log().into());
             }
         }
-        "pause" => signal(Signal::Interrupt, REC), // SIGINT: recorder flushes its current chunk first
+        "pause" => stop_recorder(),
         "record" => {
             let _turn = starting();
+            wait_for_stop();
             rotate_log();
             if !prepare_rec() {
                 exit(1);
@@ -467,11 +508,11 @@ fn main() {
         }
         // Record only: no transcriber to drain. A `process` run finishes the queue by itself.
         "stop" if Path::new(RECORD_ONLY).exists() => {
-            signal(Signal::Interrupt, REC);
+            stop_recorder();
             let _ = fs::remove_file(RECORD_ONLY);
         }
         "stop" => {
-            signal(Signal::Interrupt, REC);
+            stop_recorder();
             File::create(".stopping").expect("create .stopping");
             let me = std::env::current_exe().expect("own path");
             spawn_detached(Command::new(me).arg("drain"), Stdio::null(), Stdio::null());
@@ -479,7 +520,7 @@ fn main() {
         // Let the transcriber drain queued chunks (max 2 min) so the last words aren't lost.
         "drain" => {
             for _ in 0..120 {
-                if chunks_waiting() == 0 || !running(TR) {
+                if (chunks_waiting() == 0 && !running(REC)) || !running(TR) {
                     break;
                 }
                 sleep(Duration::from_secs(1));
@@ -547,20 +588,33 @@ fn main() {
                     "Recording on hold: the screen is asleep or locked. It resumes when you wake it"
                 );
             }
+            // Windows words these its own way: its settings page is Settings > System > Sound.
+            let sound = if cfg!(windows) {
+                "Settings > System > Sound"
+            } else {
+                "System Settings > Sound"
+            };
             if let Ok(error) = fs::read_to_string("capture-error") {
-                println!("Recording paused: capture failed to start ({error}). Retrying every 10s");
+                if cfg!(windows) {
+                    println!("Recording problem: {error}. Retrying every 10s");
+                } else {
+                    println!(
+                        "Recording paused: capture failed to start ({error}). Retrying every 10s"
+                    );
+                }
+            }
+            if Path::new(NOT_SEPARATED).exists() {
+                println!("Call and computer audio are not separated on this Windows version");
             }
             if let Ok(names) = fs::read_to_string("mic-fallback")
                 && let Some((using, silent)) = names.split_once('\n')
             {
                 println!(
-                    "Using {using} because {silent} is silent. Pick an input in System Settings > Sound to switch"
+                    "Using {using} because {silent} is silent. Pick an input in {sound} to switch"
                 );
             }
             if let Ok(device) = fs::read_to_string("mic-silent") {
-                println!(
-                    "Microphone is silent ({device}): pick another input in System Settings > Sound"
-                );
+                println!("Microphone is silent ({device}): pick another input in {sound}");
             }
             let n = chunks_waiting();
             if Path::new(RECORD_ONLY).exists() && !Path::new(PROCESSING).exists() {
@@ -788,7 +842,7 @@ fn main() {
         "merge" => merge::cli(&cwd, USAGE),
         "sync" => sync::cli(),
         // The meeting app using the microphone now: {"app": "Zoom"} or {"app": null}. Meetings mode polls it.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         "mic" => println!("{}", serde_json::json!({"app": mic::meeting_app()})),
         "voices" => println!("{}", serde_json::Value::from(voices::list())),
         "timebar" => println!("{}", timebar::json()),

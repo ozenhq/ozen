@@ -93,5 +93,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@nextest
       - run: choco install ffmpeg --yes --no-progress
+      - run: rustup component add clippy
+      # -A dead_code: items only macOS uses are dead here by design.
+      - run: cargo clippy --all-targets -- -D warnings -A dead_code
       - run: cargo check --all-targets
       - run: cargo nextest run --no-fail-fast

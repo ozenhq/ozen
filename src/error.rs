@@ -41,6 +41,19 @@ impl fmt::Display for StopFailed {
 
 impl std::error::Error for StopFailed {}
 
+/// The Windows recorder is built with the rest of the crate; `cargo build --release` builds it.
+#[cfg_attr(target_os = "macos", allow(dead_code))] // only the non-macOS app_bundle reports it
+#[derive(Debug)]
+pub struct RecNotBuilt;
+
+impl fmt::Display for RecNotBuilt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the recorder is not built: run cargo build --release")
+    }
+}
+
+impl std::error::Error for RecNotBuilt {}
+
 /// The disk's free space is read with `df`, which Windows lacks.
 #[derive(Debug)]
 pub struct NoDiskCheck;
@@ -181,6 +194,34 @@ impl fmt::Display for NoTray {
 
 #[cfg(windows)]
 impl std::error::Error for NoTray {}
+
+/// Pause or Stop could not write the file that asks the Windows recorder to stop.
+#[derive(Debug)]
+pub struct StopNotAsked(pub std::io::Error);
+
+impl fmt::Display for StopNotAsked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the recorder is still recording: can't write .rec-stop: {}. Check that the ozen folder is writable",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for StopNotAsked {}
+
+/// Start came while the last recorder had not exited yet.
+#[derive(Debug)]
+pub struct StillStopping;
+
+impl fmt::Display for StillStopping {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the recorder is still stopping: press Start again in a few seconds")
+    }
+}
+
+impl std::error::Error for StillStopping {}
 
 /// Why the Windows recorder can't capture. Each message says what to do; `ozen health` shows it.
 #[allow(dead_code)] // only the Windows recorder (rec.exe) builds these
