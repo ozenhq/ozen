@@ -42,9 +42,21 @@ summary { cursor: pointer; }
 #lines .day { font-weight: 700; color: var(--muted); margin: 1rem 0 .25rem; }
 #lines li.line { border-bottom: 1px solid var(--line); padding: .45rem 0; }
 #lines .meta { font-size: .9rem; color: var(--muted); }
-#lines .meta span { margin-left: .5rem; font-weight: 600; color: var(--fg); }
+#lines .meta .speaker { margin-left: .5rem; font-weight: 600; border-color: var(--line); }
 #lines p { margin: .15rem 0 0; }
 #lines .ignored { color: var(--muted); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+dialog { width: min(32rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; overflow-wrap: anywhere; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+#tag-line { border-left: 3px solid var(--line); padding-left: .6rem; }
+#tag-audio { width: 100%; margin: .5rem 0; }
+#tag-menu { display: grid; gap: .5rem; margin: .75rem 0; }
+#tag-menu button { width: 100%; text-align: left; }
+#tag-menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: .25rem 0; }
+#tag-state.err { color: var(--err); }
+#tag-new button, #tag-close { margin-top: .75rem; }
+dialog h2 { margin-top: 0; }
+#tag-name-note { color: var(--err); margin: .25rem 0 0; }
 </style>
 </head>
 <body>
@@ -92,6 +104,23 @@ summary { cursor: pointer; }
     <ul id="lines"></ul>
   </section>
 </main>
+<dialog id="tag" aria-labelledby="tag-h">
+  <h2 id="tag-h">Who said this?</h2>
+  <p id="tag-line"></p>
+  <p id="tag-state" role="status"></p>
+  <p id="tag-face" aria-hidden="true" hidden>(◕‿◕)</p>
+  <audio id="tag-audio" controls hidden></audio>
+  <fieldset id="tag-body">
+    <div id="tag-menu"></div>
+    <form id="tag-new" hidden>
+      <label for="tag-name">New person’s name</label>
+      <input id="tag-name" type="text" maxlength="100" required autocomplete="off" spellcheck="false" aria-describedby="tag-name-note">
+      <p id="tag-name-note" role="alert" hidden></p>
+      <button type="submit">Tag this line</button>
+    </form>
+  </fieldset>
+  <button id="tag-close" type="button">Close</button>
+</dialog>
 <script>
 (() => {
   'use strict';
@@ -110,6 +139,8 @@ summary { cursor: pointer; }
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     return fetch(path, opt);
   };
+
+  const UNANSWERED = 'Ozen is not answering';
 
   const say = (text, failed) => {
     $('message').textContent = text ? (failed ? 'Not done: ' : '') + text : '';
@@ -135,8 +166,11 @@ summary { cursor: pointer; }
     meta.className = 'meta';
     const time = document.createElement('time');
     time.textContent = line.time;
-    const who = document.createElement('span');
+    const who = document.createElement('button');
+    who.type = 'button';
+    who.className = 'speaker';
     who.textContent = line.speaker + (line.mark ? ' ' + line.mark : '') + (line.ignored ? ' (ignored)' : '');
+    who.setAttribute('aria-label', who.textContent + ', change who said this line');
     meta.append(time, who);
     const text = document.createElement('p');
     text.dir = line.rtl ? 'rtl' : 'ltr';
@@ -224,7 +258,7 @@ summary { cursor: pointer; }
 
   // `why` is the server's own sentence; none means the server could not be reached.
   const fail = (why) => {
-    const text = why ? why.replace(/\.?$/, '.') : 'Ozen is not answering. Check that `ozen app` still runs, then press Retry.';
+    const text = why ? why.replace(/\.?$/, '.') : UNANSWERED + '. Check that `ozen app` still runs, then press Retry.';
     if ($('error-text').textContent !== text) $('error-text').textContent = text;
     $('error').hidden = false;
     $('status').setAttribute('aria-busy', 'false');
@@ -265,7 +299,7 @@ summary { cursor: pointer; }
       say(j.message || (ok ? changed : 'the command failed'), !ok);
     } catch (e) {
       console.error('POST ' + path, e);
-      say('Ozen is not answering', true);
+      say(UNANSWERED, true);
     } finally {
       pending.delete(name);
       if (name === 'model' || name === 'server') models = ''; // a refused pick goes back to the chosen one
@@ -285,6 +319,7 @@ summary { cursor: pointer; }
   });
   $('retry').addEventListener('click', refresh);
 
+/*TAG_JS*/
   // one poll at a time: a slow answer must not overwrite a newer one
   const poll = () => refresh().finally(() => setTimeout(poll, 2000));
   poll();

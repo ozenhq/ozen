@@ -10,15 +10,16 @@ use std::sync::Arc;
 use std::thread;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod tag;
 #[cfg(windows)]
 mod tray;
 
 const PAGE: &str = include_str!("page.html");
+const TAG_JS: &str = include_str!("tag.js"); // the tag dialog's script, put in the page where its marker is
 const LOCK: &str = ".app.lock"; // held while `ozen app` runs: a second one in this folder is refused
 const BODY_LIMIT: u64 = 4096;
 const MODELS: [&str; 4] = ["whisper", "fast", "mine", "server"];
-const CSP: &str =
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'";
+const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src blob:";
 
 /// The bound port and this run's token. Both are checked on every request.
 struct Panel {
@@ -27,7 +28,11 @@ struct Panel {
 }
 
 /// (status, Content-Type, body)
-type Reply = (u16, &'static str, String);
+type Reply = (u16, &'static str, Vec<u8>);
+
+fn page() -> String {
+    PAGE.replace("/*TAG_JS*/", TAG_JS)
+}
 
 /// Serves the panel until the process ends (Ctrl+C, or Quit in the tray on Windows).
 pub fn run() {
@@ -86,7 +91,7 @@ fn serve(server: Server, panel: &Arc<Panel>) {
 
 fn answer(mut req: Request, panel: &Panel) {
     let (code, kind, body) = route(&mut req, panel);
-    let res = Response::from_data(body.into_bytes())
+    let res = Response::from_data(body)
         .with_status_code(code)
         .with_header(header("Content-Type", kind))
         .with_header(header("Content-Security-Policy", CSP))
@@ -103,9 +108,10 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
     {
         return refuse(403, &error::App::Forbidden);
     }
-    let path = req.url().split('?').next().unwrap_or_default().to_string();
+    let url = req.url().to_string();
+    let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     if path == "/" && *req.method() == Method::Get {
-        return (200, "text/html; charset=utf-8", PAGE.to_string());
+        return (200, "text/html; charset=utf-8", page().into_bytes());
     }
     if !path.starts_with("/api/") {
         return refuse(404, &error::App::NotFound);
@@ -114,9 +120,9 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
         return refuse(401, &error::App::Unauthorized);
     }
     let method = req.method().clone();
-    match (method, path.as_str()) {
+    match (method, path) {
         (Method::Get, "/api/state") => match state() {
-            Ok(v) => (200, "application/json", v.to_string()),
+            Ok(v) => (200, "application/json", v.to_string().into_bytes()),
             Err(e) => {
                 eprintln!("ozen app: {e}");
                 refuse(500, &error::App::Command("status".into()))
@@ -126,12 +132,22 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
         (Method::Post, "/api/pause") => command(&["pause"]),
         (Method::Post, "/api/stop") => command(&["stop"]),
         (Method::Post, "/api/model") => model(req),
+        (Method::Get, "/api/menu") => tag::menu(query),
+        (Method::Get, "/api/clip") => tag::clip(query),
+        (Method::Post, "/api/tag") => match read_body(req) {
+            Some(body) => tag::tag(&body, ozen_run),
+            None => refuse(400, &error::App::BadTag),
+        },
         _ => refuse(404, &error::App::NotFound),
     }
 }
 
 fn refuse(code: u16, why: &error::App) -> Reply {
-    (code, "text/plain; charset=utf-8", why.to_string())
+    (
+        code,
+        "text/plain; charset=utf-8",
+        why.to_string().into_bytes(),
+    )
 }
 
 fn header(name: &str, value: &str) -> Header {
@@ -214,20 +230,27 @@ fn command(args: &[&str]) -> Reply {
     (
         200,
         "application/json",
-        json!({"ok": ok, "message": message}).to_string(),
+        json!({"ok": ok, "message": message})
+            .to_string()
+            .into_bytes(),
     )
+}
+
+/// The request body, or None when it is over BODY_LIMIT or cannot be read.
+fn read_body(req: &mut Request) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let read = req.as_reader().take(BODY_LIMIT + 1).read_to_end(&mut bytes);
+    if let Err(e) = &read {
+        eprintln!("ozen app: request body: {e}");
+    }
+    (read.is_ok() && bytes.len() as u64 <= BODY_LIMIT).then_some(bytes)
 }
 
 /// `POST /api/model` with {"id": ...} or {"url": ..., "name": ...}. Anything else is refused before the CLI runs.
 fn model(req: &mut Request) -> Reply {
-    let mut body = Vec::new();
-    let read = req.as_reader().take(BODY_LIMIT + 1).read_to_end(&mut body);
-    if let Err(e) = &read {
-        eprintln!("ozen app: model request: {e}");
-    }
-    if read.is_err() || body.len() as u64 > BODY_LIMIT {
+    let Some(body) = read_body(req) else {
         return refuse(400, &error::App::BadModel);
-    }
+    };
     match model_args(&body) {
         Ok(args) => command(&args.iter().map(String::as_str).collect::<Vec<_>>()),
         Err(why) => refuse(400, &why),
