@@ -68,11 +68,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - name: Build
+        shell: bash
         env:
           RUSTFLAGS: -C target-feature=+crt-static # no Visual C++ runtime to install
-        run: cargo build --release
+        run: scripts/test-gate.sh run build cargo build --release
       - name: Package
-        # Unpacked in the home folder it is the ozen checkout ozen.exe looks for: two folders above the binary.
+        # Unpacked in the home folder it is the ozen checkout ozen.exe looks for: three levels above ozen.exe.
         shell: bash
         run: |
           scripts/test-gate.sh run package bash -e -o pipefail -c '

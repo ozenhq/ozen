@@ -41,14 +41,16 @@ impl fmt::Display for StopFailed {
 
 impl std::error::Error for StopFailed {}
 
-/// The Windows recorder is built with the rest of the crate; `cargo build --release` builds it.
+/// The Windows recorder ships in the release zip; `cargo build --release` builds it from source.
 #[cfg_attr(target_os = "macos", allow(dead_code))] // only the non-macOS app_bundle reports it
 #[derive(Debug)]
 pub struct RecNotBuilt;
 
 impl fmt::Display for RecNotBuilt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the recorder is not built: run cargo build --release")
+        f.write_str(
+            "rec.exe is missing from target\\release: unpack the release zip again, or run cargo build --release",
+        )
     }
 }
 
