@@ -221,6 +221,14 @@ fn ok(c: &mut Command) -> bool {
     c.status().is_ok_and(|s| s.success())
 }
 
+/// What was created or opened in the ozen folder, or the end of the command with what could not be.
+fn written<T>(what: &'static str, r: std::io::Result<T>) -> T {
+    r.unwrap_or_else(|e| {
+        eprintln!("{}", error::FolderWrite(what, e));
+        exit(1);
+    })
+}
+
 fn now() -> f64 {
     chrono::Utc::now().timestamp_millis() as f64 / 1000.0
 }
@@ -234,11 +242,13 @@ fn rotate_log() {
 }
 
 fn log() -> File {
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("start.log")
-        .expect("open start.log")
+    written(
+        "start.log",
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("start.log"),
+    )
 }
 
 /// Own process group, so it outlives whoever asked (a closing shell or the app).
@@ -349,11 +359,10 @@ fn set_priority(low: bool) {
 /// file drops. Without it, two `start`s at once both see nothing running and both spawn: two recorders record every
 /// chunk twice.
 fn starting() -> File {
-    let locked = File::create(START_LOCK).and_then(|f| f.lock().map(|()| f));
-    locked.unwrap_or_else(|e| {
-        eprintln!("{}", error::StartLock(e));
-        exit(1);
-    })
+    written(
+        START_LOCK,
+        File::create(START_LOCK).and_then(|f| f.lock().map(|()| f)),
+    )
 }
 
 fn restart_dead_transcriber() {
@@ -372,7 +381,7 @@ fn restart_dead_transcriber() {
 
 /// Hand the transcriber to a detached `process-queue`, which stops it once the queue is transcribed.
 fn start_processing() {
-    File::create(PROCESSING).expect("create .processing");
+    written(PROCESSING, File::create(PROCESSING));
     if !running(PROCESS) {
         let me = std::env::current_exe().expect("own path");
         spawn_detached(
@@ -419,7 +428,7 @@ fn main() {
             if !prepare_rec() {
                 exit(1);
             }
-            fs::create_dir_all("chunks").expect("create chunks/");
+            written("chunks/", fs::create_dir_all("chunks"));
             // Live again: the transcriber stays loaded across pauses, not just until the queue empties.
             let _ = fs::remove_file(RECORD_ONLY);
             let _ = fs::remove_file(PROCESSING);
@@ -438,8 +447,8 @@ fn main() {
             if !prepare_rec() {
                 exit(1);
             }
-            fs::create_dir_all("chunks").expect("create chunks/");
-            File::create(RECORD_ONLY).expect("create .record-only");
+            written("chunks/", fs::create_dir_all("chunks"));
+            written(RECORD_ONLY, File::create(RECORD_ONLY));
             // A live transcriber already running keeps going as processing, so nothing heard so far waits.
             if running(TR) {
                 start_processing();
@@ -468,7 +477,7 @@ fn main() {
             }
             let low = match arg.as_deref() {
                 Some("low") => {
-                    File::create(LOW_PRIORITY).expect("create .low-priority");
+                    written(LOW_PRIORITY, File::create(LOW_PRIORITY));
                     true
                 }
                 Some("normal") => {
@@ -495,7 +504,7 @@ fn main() {
         }
         "process" => {
             let _turn = starting();
-            fs::create_dir_all("chunks").expect("create chunks/");
+            written("chunks/", fs::create_dir_all("chunks"));
             if !running(TR) {
                 start_transcriber();
             }
@@ -523,7 +532,7 @@ fn main() {
         }
         "stop" => {
             stop_recorder();
-            File::create(".stopping").expect("create .stopping");
+            written(".stopping", File::create(".stopping"));
             let me = std::env::current_exe().expect("own path");
             spawn_detached(Command::new(me).arg("drain"), Stdio::null(), Stdio::null());
         }
@@ -905,7 +914,7 @@ fn main() {
         "transcribe" => {
             // One transcriber per checkout, whoever starts it (start, process, the app's status poll): a second one
             // would load the models twice and could transcribe a chunk twice. macOS drops the lock when this exits.
-            let lock = File::create(TR_LOCK).expect("create .transcriber.lock");
+            let lock = written(TR_LOCK, File::create(TR_LOCK));
             if lock.try_lock().is_err() {
                 println!("another transcriber is running in this checkout; exiting");
                 return;
