@@ -52,6 +52,7 @@ mod voices;
 mod web;
 mod weights;
 mod whisper;
+mod worker;
 
 #[cfg(target_os = "macos")]
 use app_bundle::drop_script_envs;
@@ -589,6 +590,7 @@ fn main() {
             }
             // Sync runs whether or not this Mac records.
             sync::health().iter().for_each(|l| println!("{l}"));
+            println!("{}", worker::health());
             hearing::health(Path::new(""))
                 .iter()
                 .for_each(|l| println!("{l}"));
