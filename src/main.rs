@@ -265,18 +265,23 @@ fn stop_recorder() {
 
 /// A recorder still stopping (on Windows it sees the request within 200 ms) must exit before another starts.
 fn wait_for_stop() {
-    for _ in 0..15 {
-        if !(Path::new(REC_STOP).exists() && running(REC)) {
-            break;
+    // Still up after 3 s: taking the request back would leave it to exit later with nothing started in its place.
+    wait_while(15, || Path::new(REC_STOP).exists() && running(REC));
+    let _ = fs::remove_file(REC_STOP);
+}
+
+/// Waits up to `tries` times 200 ms for the recorder to be done, and ends with an error if it is not.
+fn wait_while(tries: u32, busy: impl Fn() -> bool) {
+    for _ in 0..tries {
+        if !busy() {
+            return;
         }
         sleep(Duration::from_millis(200));
     }
-    // Still up after 3 s: taking the request back would leave it to exit later with nothing started in its place.
-    if Path::new(REC_STOP).exists() && running(REC) {
+    if busy() {
         eprintln!("{}", error::StillStopping);
         exit(1);
     }
-    let _ = fs::remove_file(REC_STOP);
 }
 
 fn chunks_waiting() -> usize {
@@ -344,9 +349,11 @@ fn set_priority(low: bool) {
 /// file drops. Without it, two `start`s at once both see nothing running and both spawn: two recorders record every
 /// chunk twice.
 fn starting() -> File {
-    let f = File::create(START_LOCK).expect("create .start.lock");
-    f.lock().expect("lock .start.lock");
-    f
+    let locked = File::create(START_LOCK).and_then(|f| f.lock().map(|()| f));
+    locked.unwrap_or_else(|e| {
+        eprintln!("{}", error::StartLock(e));
+        exit(1);
+    })
 }
 
 fn restart_dead_transcriber() {
@@ -511,16 +518,7 @@ fn main() {
             let _turn = starting(); // or this could remove the flag of a `record` started meanwhile
             stop_recorder();
             // `status` must not see the recorder without .record-only: it would start a transcriber
-            for _ in 0..25 {
-                if !running(REC) {
-                    break;
-                }
-                sleep(Duration::from_millis(200));
-            }
-            if running(REC) {
-                eprintln!("{}", error::StillStopping);
-                exit(1);
-            }
+            wait_while(25, || running(REC));
             let _ = fs::remove_file(RECORD_ONLY);
         }
         "stop" => {

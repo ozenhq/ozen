@@ -211,6 +211,22 @@ impl fmt::Display for StopNotAsked {
 
 impl std::error::Error for StopNotAsked {}
 
+/// The lock that lets one command at a time start or stop the recorder could not be taken.
+#[derive(Debug)]
+pub struct StartLock(pub std::io::Error);
+
+impl fmt::Display for StartLock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "ozen could not lock its folder ({}): check that you can write to it, then try again",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for StartLock {}
+
 /// Start or stop came while the last recorder had not exited yet.
 #[derive(Debug)]
 pub struct StillStopping;
