@@ -1,7 +1,8 @@
 //! `ozen app` off macOS: a panel on 127.0.0.1 that only calls the ozen CLI. Windows adds a tray icon (tray.rs).
 //! The page holds no data; every `/api` call needs the token that the URL's fragment carries.
-use crate::{error, hearing, panel};
+use crate::{error, fixes, hearing, panel};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -17,7 +18,7 @@ mod tray;
 
 const PAGE: &str = include_str!("page.html");
 const TAG_JS: &str = include_str!("tag.js"); // the tag dialog's script, put in the page where its marker is
-const FIX_JS: &str = include_str!("fix.js"); // the fix dialog's script, after the tag dialog's
+const FIX_JS: &str = include_str!("fix/fix.js"); // the fix dialog's script, after the tag dialog's
 const LOCK: &str = ".app.lock"; // held while `ozen app` runs: a second one in this folder is refused
 const BODY_LIMIT: u64 = 4096;
 const MODELS: [&str; 4] = ["whisper", "fast", "mine", "server"];
@@ -208,9 +209,22 @@ fn state() -> io::Result<Value> {
         "status": status,
         "controls": panel::controls_json(&status, false),
         "health": health,
-        "lines": panel::transcript_json("")["lines"],
+        "lines": lines(),
         "models": hearing::menu(Path::new("")),
     }))
+}
+
+/// The transcript's lines. `fixable`: `ozen fix` takes only a line with a voiceprint (`fixes::lines`).
+fn lines() -> Value {
+    let mut lines = panel::transcript_json("")["lines"].take();
+    let voiced: HashSet<String> = fixes::lines()
+        .iter()
+        .map(|r| panel::str_of(r, "id").to_string())
+        .collect();
+    for line in lines.as_array_mut().into_iter().flatten() {
+        line["fixable"] = json!(line["id"].as_str().is_some_and(|id| voiced.contains(id)));
+    }
+    lines
 }
 
 /// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's

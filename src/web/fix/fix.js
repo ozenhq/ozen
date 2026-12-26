@@ -26,8 +26,8 @@
 
     const here = (open) => open === opened && fixDlg.open;
 
-    // POST /api/fix answers {ok, message}. On success the dialog closes; on failure it stays open with the reason,
-    // or, when it closed meanwhile, the reason goes to the page's message.
+    // POST /api/fix answers 200, or an error status and the reason as text. On success the dialog closes; on failure it
+    // stays open with the reason, or, when it closed meanwhile, the reason goes to the page's message.
     const save = async (ev) => {
       ev.preventDefault();
       const id = current;
@@ -37,13 +37,10 @@
       let err = '';
       try {
         const r = await api('/api/fix', 'POST', { id, text: fixText.value.replace(/\n/g, ' ') });
-        const text = await r.text();
-        let j;
-        try { j = JSON.parse(text); } catch { j = { ok: false, message: text }; }
-        if (r.ok && j.ok === true) { if (here(open)) fixDlg.close(); }
+        if (r.ok) { if (here(open)) fixDlg.close(); }
         else {
-          console.error('POST /api/fix', r.status, text);
-          err = j.message || 'The text did not change.';
+          err = (await r.text()) || UNANSWERED;
+          console.error('POST /api/fix', r.status, err);
         }
       } catch (e) {
         console.error('POST /api/fix', e);
@@ -52,8 +49,9 @@
       if (open === opened) busy(false); // a late reply must not re-enable a newer save
       await refresh();
       if (err && here(open)) { note(err, true); fixText.focus({ preventScroll: true }); }
-      else if (err) say(err, true);
-      if (!fixDlg.open) back(id);
+      else if (err) say(err + ' (◕‿◕)', true);
+      // only when the focus was lost with the redrawn line: a late reply must not take it from elsewhere
+      if (!fixDlg.open && document.activeElement === document.body) back(id);
     };
 
     const openFix = (button) => {

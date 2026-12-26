@@ -1,9 +1,9 @@
 //! Fixing a line's text from the panel (`POST /api/fix`), the same as `ozen fix ID TEXT`. Empty text removes the fix.
-//! Only a line with a voiceprint can be fixed: the CLI takes only those (`fixes::lines`).
+//! The reply is like every refusal: a status and plain text, empty on success.
 use super::tag::{known, sound};
 use super::{Out, Reply, refuse};
-use crate::{error, fixes, panel};
-use serde_json::{Value, json};
+use crate::{error, panel};
+use serde_json::Value;
 use std::io;
 use std::sync::{Mutex, PoisonError};
 
@@ -29,13 +29,9 @@ pub fn fix(body: &[u8], run: impl Fn(&[&str]) -> io::Result<Out>) -> Reply {
         return refuse(500, &error::App::FixesFile);
     }
     match run(&["fix", id, text]) {
-        Ok(out) if out.ok => (
-            200,
-            "application/json",
-            json!({"ok": true, "message": ""}).to_string().into_bytes(),
-        ),
-        Ok(out) => failed(&out.message()),
-        Err(e) => failed(&e.to_string()),
+        Ok(out) if out.ok => (200, "text/plain; charset=utf-8", Vec::new()),
+        Ok(out) => failed(id, &out.message()),
+        Err(e) => failed(id, &e.to_string()),
     }
 }
 
@@ -45,25 +41,23 @@ fn plan(v: &Value) -> Result<(&str, &str), error::App> {
         .as_str()
         .filter(|id| known(id))
         .ok_or(error::App::BadId)?;
-    if !fixes::lines().iter().any(|r| panel::str_of(r, "id") == id) {
-        return Err(error::App::NoVoiceprint);
-    }
     let text = v["text"].as_str().ok_or(error::App::BadFix)?.trim();
     if text.chars().count() > TEXT_LIMIT || text.chars().any(char::is_control) {
-        return Err(error::App::BadText(TEXT_LIMIT));
+        return Err(error::App::TooLong("text", TEXT_LIMIT));
     }
     Ok((id, text))
 }
 
 /// `ozen fix` failed: the cause to the terminal, a fixed sentence to the page.
-fn failed(why: &str) -> Reply {
-    eprintln!("ozen app: ozen fix: {why}");
+fn failed(id: &str, why: &str) -> Reply {
+    eprintln!("ozen app: ozen fix {id}: {why}");
     refuse(500, &error::App::Fix)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::cell::RefCell;
     use std::fs;
 

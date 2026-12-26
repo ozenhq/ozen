@@ -132,7 +132,7 @@ dialog h2 { margin-top: 0; }
     <fieldset id="fix-body">
       <label for="fix-text">Right text</label>
       <textarea id="fix-text" rows="3" maxlength="1000" aria-describedby="fix-hint"></textarea>
-      <p id="fix-hint" class="muted">Leave empty to restore what Ozen heard. Enter saves.</p>
+      <p id="fix-hint" class="muted">Leave empty to remove your fix. Enter saves.</p>
       <button type="submit">Save</button>
     </fieldset>
   </form>
@@ -191,7 +191,7 @@ dialog h2 { margin-top: 0; }
     meta.append(time, who);
     const text = document.createElement('p');
     text.dir = line.rtl ? 'rtl' : 'ltr';
-    if (line.src === 'note') text.textContent = line.text; // a note is not fixed
+    if (!line.fixable) text.textContent = line.text; // a note, or a line with no voiceprint
     else {
       const fixable = document.createElement('button');
       fixable.type = 'button';

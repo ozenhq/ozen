@@ -1,7 +1,7 @@
 //! Fixing a line's text in a real browser: the keyboard opens the dialog, Enter saves, focus returns to the line's
 //! text, the dialog fits a phone width, Escape closes it, and a corrupt fixes.json shows its error in the dialog.
+use super::voiced;
 use crate::browser::{browser, eval, screenshot, set_width, wait_for};
-use crate::fix::voiced;
 use crate::support::{App, folder};
 use headless_chrome::Tab;
 use serde_json::Value;

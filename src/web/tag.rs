@@ -132,7 +132,7 @@ fn plan(v: &Value) -> Result<(Vec<String>, Option<String>), error::App> {
         .as_str()
         .map(str::trim)
         .filter(|n| n.chars().count() <= NAME_LIMIT && !n.chars().any(char::is_control))
-        .ok_or(error::App::BadName(NAME_LIMIT))?;
+        .ok_or(error::App::TooLong("name", NAME_LIMIT))?;
     Ok((vec![id.into()], Some(name.into())))
 }
 

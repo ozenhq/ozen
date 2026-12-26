@@ -4,7 +4,6 @@
 #![cfg(not(target_os = "macos"))]
 mod browser;
 mod fix;
-mod fix_browser;
 mod http;
 mod support;
 mod tag;

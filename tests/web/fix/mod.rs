@@ -1,5 +1,7 @@
 //! Fixing a line's text from the panel over HTTP: the token and Origin checks, bad requests, the files it refuses to
 //! touch, saving, clearing, and a 500-line transcript. Each fix runs `ozen fix` on the temp folder.
+mod dialog;
+
 use crate::support::{App, folder, send};
 use serde_json::{Value, json};
 use std::fs;
@@ -75,15 +77,20 @@ fn bad_requests_get_400_and_save_nothing() {
 }
 
 #[test]
-fn a_line_without_a_voiceprint_gets_400() {
+fn only_a_line_with_a_voiceprint_is_fixable() {
     let row =
-        json!({"id": "l000", "t": 1_700_000_000.0, "spk": "a", "src": "room", "text": "hello"})
+        json!({"id": "n000", "t": 1_700_000_100.0, "spk": "a", "src": "room", "text": "no print"})
             .to_string();
-    let dir = folder(&[("lines.jsonl", row + "\n")]);
+    let dir = folder(&[("lines.jsonl", voiced(1) + &row + "\n")]);
     let app = App::start(dir.path());
-    let r = app.post("/api/fix", r#"{"id":"l000","text":"Hi"}"#);
-    assert_eq!(r.status, 400, "{}", r.body);
-    assert!(!dir.path().join("fixes.json").exists());
+    let lines = app.state()["lines"].clone();
+    let fixable: Vec<_> = lines
+        .as_array()
+        .expect("the lines")
+        .iter()
+        .map(|l| (l["id"].as_str().expect("an id"), l["fixable"] == true))
+        .collect();
+    assert_eq!(fixable, [("l000", true), ("n000", false)]);
 }
 
 #[test]
@@ -118,10 +125,7 @@ fn saving_writes_fixes_json_and_the_state_shows_the_text() {
     let app = App::start(dir.path());
     let r = app.post("/api/fix", r#"{"id":"l001","text":"  Hi Dana  "}"#);
     assert_eq!(r.status, 200, "{}", r.body);
-    assert_eq!(
-        serde_json::from_str::<Value>(&r.body).expect("JSON"),
-        json!({"ok": true, "message": ""})
-    );
+    assert_eq!(r.body, "");
     assert_eq!(
         fix_of(dir.path(), "l001").as_deref(),
         Some("Hi Dana"),
