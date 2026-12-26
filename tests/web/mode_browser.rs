@@ -5,6 +5,7 @@ use crate::browser::{browser, eval, screenshot, set_width, wait_for};
 use crate::support::{App, folder};
 use headless_chrome::{Browser, Tab};
 use serde_json::Value;
+#[cfg(not(windows))] // Only the Off-Windows test reads the saved file
 use std::fs;
 use std::sync::Arc;
 
