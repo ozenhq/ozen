@@ -209,12 +209,13 @@ background on the first start; until it's ready, people talking at once stay mer
 
 On Windows and Linux, `ozen app` serves a panel on `127.0.0.1` and prints its address, with the token after `#`.
 Open that address in a browser. On Windows it also opens the browser and adds a tray icon (Start, Pause, Stop,
-Open panel, Quit; Quit stops recording). The panel shows the status, warnings, the transcript (read only) and the
-speech model, and it can set a speech server. One `ozen app` runs per folder. Each run makes a new token; requests
-without it, or from another host or origin, are refused.
+Open panel, Quit; Quit stops recording). The panel shows the status, warnings, the transcript and the speech model,
+and it can set a speech server. Click a line's speaker to say who said it: the dialog plays the line, and tags a
+person, a new name, an ignored voice, or clears the tag. One `ozen app` runs per folder. Each run makes a new token;
+requests without it, or from another host or origin, are refused.
 
 Not on Windows or Linux yet: recording on Windows ([issue 258](https://github.com/ozenhq/ozen/issues/258)), so
-Start and Resume show a message; tagging, fixing, the timeline and meetings; an installer or Start menu entry.
+Start and Resume show a message; fixing, the timeline and meetings; an installer or Start menu entry.
 The tray and the browser opening are only compiled on Windows (in CI), not yet run on a real Windows machine.
 
 ## Sync

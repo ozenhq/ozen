@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Chrome or Edge. Fails, does not skip, when neither is found.
-fn browser() -> Browser {
+pub fn browser() -> Browser {
     let edge = [
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -30,7 +30,7 @@ fn browser() -> Browser {
         .expect("no Chrome or Edge found: install one, or set OZEN_CHROME to its path")
 }
 
-fn eval(tab: &Tab, expr: &str) -> Value {
+pub fn eval(tab: &Tab, expr: &str) -> Value {
     tab.evaluate(expr, false)
         .expect("evaluate")
         .value
@@ -38,7 +38,7 @@ fn eval(tab: &Tab, expr: &str) -> Value {
 }
 
 /// Polls a JavaScript condition for up to 20 seconds.
-fn wait_for(tab: &Tab, what: &str, expr: &str) {
+pub fn wait_for(tab: &Tab, what: &str, expr: &str) {
     let until = Instant::now() + Duration::from_secs(20);
     while eval(tab, expr) != Value::Bool(true) {
         assert!(Instant::now() < until, "timed out waiting for: {what}");
@@ -46,7 +46,7 @@ fn wait_for(tab: &Tab, what: &str, expr: &str) {
     }
 }
 
-fn screenshot(tab: &Tab, name: &str) {
+pub fn screenshot(tab: &Tab, name: &str) {
     if let Some(dir) = std::env::var_os("OZEN_SCREENSHOTS") {
         let png = tab
             .capture_screenshot(CaptureScreenshotFormatOption::Png, None, None, true)
@@ -56,7 +56,7 @@ fn screenshot(tab: &Tab, name: &str) {
 }
 
 /// Emulates the viewport: a real window cannot be as narrow as a phone on Windows.
-fn set_width(tab: &Tab, width: u32) {
+pub fn set_width(tab: &Tab, width: u32) {
     tab.call_method(SetDeviceMetricsOverride {
         width,
         height: 800,

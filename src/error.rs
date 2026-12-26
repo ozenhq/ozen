@@ -139,6 +139,20 @@ pub enum App {
     NotFound,
     BadModel,
     ModelName,
+    /// A line id that is not a line in lines.jsonl.
+    BadId,
+    /// A tag request that is not {"id", "name"} or {"ignore", "all"}.
+    BadTag,
+    /// A name over 100 characters, or with a control character.
+    BadName,
+    /// "Ignore all" asked for a named speaker: only an unnamed speaker has that entry.
+    NoIgnoreAll,
+    /// The line's audio is not kept: the CLI's sentence (`clips::clip_of`).
+    NoClip(String),
+    /// tags.json could not be written.
+    Save,
+    /// The tag was saved, but `ozen retrain` failed: the cause goes to the terminal.
+    Retrain(String),
     /// The named `ozen` command could not run or did not succeed. The cause goes to the terminal.
     Command(String),
 }
@@ -169,6 +183,23 @@ impl fmt::Display for App {
                 "Ozen did not understand that model choice: pick a listed model, or an http(s) URL",
             ),
             Self::ModelName => f.write_str("the model name must be one word"),
+            Self::BadId => {
+                f.write_str("Ozen has no such line: pick the line in the transcript again")
+            }
+            Self::BadTag => f.write_str("Ozen did not understand that tag request"),
+            Self::BadName => f.write_str(
+                "a name can have up to 100 characters, with no line breaks or control characters",
+            ),
+            Self::NoIgnoreAll => {
+                f.write_str("only an unnamed speaker has lines to ignore all at once")
+            }
+            Self::NoClip(why) => f.write_str(why),
+            Self::Save => f.write_str(
+                "Ozen could not save the tag: check that the ozen folder can be written",
+            ),
+            Self::Retrain(why) => {
+                write!(f, "The tag is saved, but retraining failed: {why}")
+            }
             Self::Command(name) => write!(
                 f,
                 "`ozen {name}` did not work. The window where `ozen app` runs has the details"

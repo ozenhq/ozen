@@ -157,6 +157,16 @@ fn clip_for(line: &Map<String, Value>) -> Result<PathBuf, String> {
     Ok(out)
 }
 
+/// The audio of line `id` (a lines.jsonl row): its clip, or a clip cut from its chunk.
+pub fn clip_of(id: &str) -> Result<PathBuf, String> {
+    let raw = crate::crdt::parse_jsonl(&fs::read_to_string("lines.jsonl").unwrap_or_default());
+    let line = crate::crdt::live_rows(&raw)
+        .into_iter()
+        .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+        .ok_or(format!("no line {id}"))?;
+    clip_for(&line)
+}
+
 /// `ozen play <line-id> | stop`.
 pub fn cli(usage: &str) {
     let done = match std::env::args().nth(2).as_deref() {
@@ -178,12 +188,7 @@ pub fn play(id: &str) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
         return Err(crate::error::Unsupported("playing a clip").into());
     }
-    let raw = crate::crdt::parse_jsonl(&fs::read_to_string("lines.jsonl").unwrap_or_default());
-    let line = crate::crdt::live_rows(&raw)
-        .into_iter()
-        .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
-        .ok_or(format!("no line {id}"))?;
-    let path = clip_for(&line)?;
+    let path = clip_of(id)?;
     stop();
     // outlives this command, so the panel never waits for the clip to end
     std::process::Command::new(PLAYER)
