@@ -513,11 +513,15 @@ fn main() {
             // `status` must not see the recorder without .record-only: it would start a transcriber
             for _ in 0..25 {
                 if !running(REC) {
-                    let _ = fs::remove_file(RECORD_ONLY);
                     break;
                 }
                 sleep(Duration::from_millis(200));
             }
+            if running(REC) {
+                eprintln!("{}", error::StillStopping);
+                exit(1);
+            }
+            let _ = fs::remove_file(RECORD_ONLY);
         }
         "stop" => {
             stop_recorder();
@@ -540,8 +544,10 @@ fn main() {
             if Path::new(PROCESSING).exists() && !running(PROCESS) {
                 let _ = fs::remove_file(PROCESSING); // its helper was killed
             }
+            // read before the process scan: `stop` removes it once the recorder has exited
+            let record_only = Path::new(RECORD_ONLY).exists();
             let state = if running(REC) {
-                if !Path::new(RECORD_ONLY).exists() {
+                if !record_only {
                     restart_dead_transcriber();
                 }
                 "recording"
