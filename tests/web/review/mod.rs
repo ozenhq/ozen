@@ -180,6 +180,11 @@ fn the_review_queue_counts_and_opens_the_most_uncertain_line() {
         "the count down to 3",
         "document.getElementById('review').textContent === 'Review 3'",
     );
+    wait_for(
+        &tab,
+        "focus on Review for the next line",
+        "document.activeElement.id === 'review'",
+    );
     assert_eq!(app.state()["review"], json!(["l040", "l010", "l030"]));
     let tags: Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join("tags.json")).expect("tags.json"))
@@ -202,4 +207,20 @@ fn the_review_queue_counts_and_opens_the_most_uncertain_line() {
         true
     );
     screenshot(&tab, "review-phone-360.png");
+    eval(
+        &tab,
+        "document.querySelector('#lines li[data-id=\"l040\"]').scrollIntoView()",
+    );
+    screenshot(&tab, "review-unsure-360.png");
+
+    // Nothing left to ask about: Review is disabled, at both widths.
+    fs::write(dir.path().join("lines.jsonl"), "").expect("no lines");
+    wait_for(
+        &tab,
+        "Review disabled",
+        "document.getElementById('review').disabled && document.getElementById('review').textContent === 'Review'",
+    );
+    screenshot(&tab, "review-none-360.png");
+    set_width(&tab, 1000);
+    screenshot(&tab, "review-none-desktop.png");
 }
