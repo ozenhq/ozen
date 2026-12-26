@@ -44,7 +44,7 @@ summary { cursor: pointer; }
 #lines .meta { font-size: .9rem; color: var(--muted); }
 #lines .meta .speaker { margin-left: .5rem; font-weight: 600; border-color: var(--line); }
 #lines p { margin: .15rem 0 0; }
-#lines button.text { display: block; width: 100%; min-height: 44px; padding: .3rem 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: start; }
+#lines button.text { display: block; width: 100%; min-height: 44px; padding: .3rem 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: start; text-decoration: underline dotted var(--line); text-underline-offset: .2em; }
 #lines .ignored { color: var(--muted); }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 dialog { width: min(32rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; overflow-wrap: anywhere; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }
@@ -161,6 +161,11 @@ dialog h2 { margin-top: 0; }
 
   const say = (text, failed) => {
     $('message').textContent = text ? (failed ? 'Not done: ' : '') + text : '';
+    if (!text || !failed) return;
+    const face = document.createElement('span'); // decoration: not read aloud
+    face.setAttribute('aria-hidden', 'true');
+    face.textContent = ' (◕‿◕)';
+    $('message').append(face);
   };
 
   // A pending command disables its button at once; the state decides the rest.

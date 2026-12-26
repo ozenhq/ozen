@@ -1,9 +1,9 @@
 //! Fixing a line's text from the panel (`POST /api/fix`), the same as `ozen fix ID TEXT`. Empty text removes the fix.
 //! The reply is like every refusal: a status and plain text, empty on success.
-use super::tag::{known, sound};
-use super::{Out, Reply, refuse};
+use super::tag::sound;
+use super::{Out, Reply, refuse, voiced};
 use crate::{error, panel};
-use serde_json::Value;
+use serde::Deserialize;
 use std::io;
 use std::sync::{Mutex, PoisonError};
 
@@ -12,15 +12,21 @@ const TEXT_LIMIT: usize = 1000; // characters
 /// One fix at a time: the CLI reads fixes.json whole, then writes it whole.
 static WRITE: Mutex<()> = Mutex::new(());
 
+#[derive(Deserialize)]
+struct Request {
+    id: String,
+    text: String,
+}
+
 /// `POST /api/fix` with {"id", "text"}. A bad request is refused before the CLI runs, so it cannot remove a fix.
 pub fn fix(body: &[u8], run: impl Fn(&[&str]) -> io::Result<Out>) -> Reply {
-    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+    let Ok(request) = serde_json::from_slice::<Request>(body) else {
         return refuse(400, &error::App::BadFix);
     };
     if !sound(panel::LINES, false) {
         return refuse(500, &error::App::LinesFile);
     }
-    let (id, text) = match plan(&v) {
+    let (id, text) = match plan(&request) {
         Ok(plan) => plan,
         Err(why) => return refuse(400, &why),
     };
@@ -36,12 +42,12 @@ pub fn fix(body: &[u8], run: impl Fn(&[&str]) -> io::Result<Out>) -> Reply {
 }
 
 /// The line id and the trimmed text to write. Empty text clears the fix.
-fn plan(v: &Value) -> Result<(&str, &str), error::App> {
-    let id = v["id"]
-        .as_str()
-        .filter(|id| known(id))
-        .ok_or(error::App::BadId)?;
-    let text = v["text"].as_str().ok_or(error::App::BadFix)?.trim();
+fn plan(request: &Request) -> Result<(&str, &str), error::App> {
+    let id = request.id.as_str();
+    if !voiced().contains(id) {
+        return Err(error::App::BadId);
+    }
+    let text = request.text.trim();
     if text.chars().count() > TEXT_LIMIT || text.chars().any(char::is_control) {
         return Err(error::App::TooLong("text", TEXT_LIMIT));
     }

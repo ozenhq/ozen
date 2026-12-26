@@ -214,13 +214,18 @@ fn state() -> io::Result<Value> {
     }))
 }
 
-/// The transcript's lines. `fixable`: `ozen fix` takes only a line with a voiceprint (`fixes::lines`).
-fn lines() -> Value {
-    let mut lines = panel::transcript_json("")["lines"].take();
-    let voiced: HashSet<String> = fixes::lines()
+/// The ids of the lines `ozen fix` takes: those with a voiceprint. The page offers them and `/api/fix` accepts them.
+fn voiced() -> HashSet<String> {
+    fixes::lines()
         .iter()
         .map(|r| panel::str_of(r, "id").to_string())
-        .collect();
+        .collect()
+}
+
+/// The transcript's lines, each with `fixable`.
+fn lines() -> Value {
+    let mut lines = panel::transcript_json("")["lines"].take();
+    let voiced = voiced();
     for line in lines.as_array_mut().into_iter().flatten() {
         line["fixable"] = json!(line["id"].as_str().is_some_and(|id| voiced.contains(id)));
     }

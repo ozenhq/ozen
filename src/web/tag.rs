@@ -35,7 +35,7 @@ pub(super) fn sound(path: &str, object: bool) -> bool {
     }
 }
 
-pub(super) fn known(id: &str) -> bool {
+fn known(id: &str) -> bool {
     panel::rows().iter().any(|r| panel::str_of(r, "id") == id)
 }
 

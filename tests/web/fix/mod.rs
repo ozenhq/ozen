@@ -91,6 +91,9 @@ fn only_a_line_with_a_voiceprint_is_fixable() {
         .map(|l| (l["id"].as_str().expect("an id"), l["fixable"] == true))
         .collect();
     assert_eq!(fixable, [("l000", true), ("n000", false)]);
+    let r = app.post("/api/fix", r#"{"id":"n000","text":"Hi"}"#);
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(!dir.path().join("fixes.json").exists());
 }
 
 #[test]

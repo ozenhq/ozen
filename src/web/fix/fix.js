@@ -49,7 +49,7 @@
       if (open === opened) busy(false); // a late reply must not re-enable a newer save
       await refresh();
       if (err && here(open)) { note(err, true); fixText.focus({ preventScroll: true }); }
-      else if (err) say(err + ' (◕‿◕)', true);
+      else if (err) say(err, true);
       // only when the focus was lost with the redrawn line: a late reply must not take it from elsewhere
       if (!fixDlg.open && document.activeElement === document.body) back(id);
     };
