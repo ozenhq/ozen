@@ -10,12 +10,14 @@ use std::sync::Arc;
 use std::thread;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod fix;
 mod tag;
 #[cfg(windows)]
 mod tray;
 
 const PAGE: &str = include_str!("page.html");
 const TAG_JS: &str = include_str!("tag.js"); // the tag dialog's script, put in the page where its marker is
+const FIX_JS: &str = include_str!("fix.js"); // the fix dialog's script, after the tag dialog's
 const LOCK: &str = ".app.lock"; // held while `ozen app` runs: a second one in this folder is refused
 const BODY_LIMIT: u64 = 4096;
 const MODELS: [&str; 4] = ["whisper", "fast", "mine", "server"];
@@ -32,6 +34,7 @@ type Reply = (u16, &'static str, Vec<u8>);
 
 fn page() -> String {
     PAGE.replace("/*TAG_JS*/", TAG_JS)
+        .replace("/*FIX_JS*/", FIX_JS)
 }
 
 /// Serves the panel until the process ends (Ctrl+C, or Quit in the tray on Windows).
@@ -137,6 +140,10 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
         (Method::Post, "/api/tag") => match read_body(req) {
             Some(body) => tag::tag(&body, ozen_run),
             None => refuse(400, &error::App::BadTag),
+        },
+        (Method::Post, "/api/fix") => match read_body(req) {
+            Some(body) => fix::fix(&body, ozen_run),
+            None => refuse(400, &error::App::BadFix),
         },
         _ => refuse(404, &error::App::NotFound),
     }

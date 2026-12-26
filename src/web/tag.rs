@@ -17,7 +17,7 @@ static WRITE: Mutex<()> = Mutex::new(());
 
 /// A missing file is empty. One that cannot be read, or a tags.json that is not a JSON object, refuses the request:
 /// a write would drop what it holds.
-fn sound(path: &str, object: bool) -> bool {
+pub(super) fn sound(path: &str, object: bool) -> bool {
     match fs::read_to_string(path) {
         Ok(text) if object => match serde_json::from_str::<serde_json::Map<String, Value>>(&text) {
             Ok(_) => true,
@@ -35,7 +35,7 @@ fn sound(path: &str, object: bool) -> bool {
     }
 }
 
-fn known(id: &str) -> bool {
+pub(super) fn known(id: &str) -> bool {
     panel::rows().iter().any(|r| panel::str_of(r, "id") == id)
 }
 

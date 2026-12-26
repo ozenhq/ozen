@@ -163,6 +163,16 @@ pub enum App {
     Retrain,
     /// The named `ozen` command could not run or did not succeed. The cause goes to the terminal.
     Command(String),
+    /// A fix request that is not {"id", "text"} with a text: a bad request must never remove a fix.
+    BadFix,
+    /// A text over the limit (in characters), or with a control character.
+    BadText(usize),
+    /// A panel line without a voiceprint: `ozen fix` takes only lines that have one.
+    NoVoiceprint,
+    /// fixes.json exists but cannot be read or is not JSON: no fix is saved.
+    FixesFile,
+    /// `ozen fix` did not finish. The cause goes to the terminal.
+    Fix,
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -221,6 +231,20 @@ impl fmt::Display for App {
             Self::Command(name) => write!(
                 f,
                 "`ozen {name}` did not work. The window where `ozen app` runs has the details"
+            ),
+            Self::BadFix => f.write_str("Ozen did not understand that fix request"),
+            Self::BadText(limit) => write!(
+                f,
+                "a text can have up to {limit} characters, with no line breaks or control characters"
+            ),
+            Self::NoVoiceprint => f.write_str(
+                "Ozen cannot fix this line yet: it has no voice recorded. Pick another line",
+            ),
+            Self::FixesFile => f.write_str(
+                "Ozen could not read fixes.json, so the text was not changed: check that the file is readable JSON",
+            ),
+            Self::Fix => f.write_str(
+                "Fixing the text did not finish: check the line. The window where `ozen app` runs has the details",
             ),
         }
     }
