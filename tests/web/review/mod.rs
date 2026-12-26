@@ -149,6 +149,7 @@ fn the_review_queue_counts_and_opens_the_most_uncertain_line() {
         "focus back on line 20",
         "document.activeElement.classList.contains('speaker') && document.activeElement.closest('li').dataset.id === 'l020'",
     );
+    screenshot(&tab, "review-unsure-line.png");
 
     // Tagging the line with a new name takes it out of the queue: the count goes down.
     eval(&tab, "document.getElementById('review').focus()");
