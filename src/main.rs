@@ -509,7 +509,14 @@ fn main() {
         // Record only: no transcriber to drain. A `process` run finishes the queue by itself.
         "stop" if Path::new(RECORD_ONLY).exists() => {
             stop_recorder();
-            let _ = fs::remove_file(RECORD_ONLY);
+            // `status` must not see the recorder without .record-only: it would start a transcriber
+            for _ in 0..25 {
+                if !running(REC) {
+                    let _ = fs::remove_file(RECORD_ONLY);
+                    break;
+                }
+                sleep(Duration::from_millis(200));
+            }
         }
         "stop" => {
             stop_recorder();

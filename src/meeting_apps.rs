@@ -57,7 +57,11 @@ pub fn pick(procs: &[Proc], mic_pids: &[u32]) -> Option<(&'static str, u32)> {
         .find_map(|&pid| app_of(procs, pid))
         .or_else(|| {
             APPS.iter().find_map(|(exe, _)| {
-                let p = procs.iter().find(|p| p.name.eq_ignore_ascii_case(exe))?;
+                // the lowest pid, not the first listed: the list's order changes from scan to scan
+                let p = procs
+                    .iter()
+                    .filter(|p| p.name.eq_ignore_ascii_case(exe))
+                    .min_by_key(|p| p.pid)?;
                 app_of(procs, p.pid)
             })
         })

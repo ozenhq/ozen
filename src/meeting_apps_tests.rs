@@ -84,3 +84,11 @@ fn copes_with_500_processes() {
     assert_eq!(pick(&procs, &[]), Some(("Zoom", 499)));
     assert_eq!(pick(&procs, &[500]), Some(("Teams", 500)));
 }
+
+#[test]
+fn two_trees_of_one_app_pick_the_same_root_in_any_order() {
+    let mut procs = vec![p(60, None, "chrome.exe"), p(20, None, "chrome.exe")];
+    assert_eq!(pick(&procs, &[]), Some(("Chrome", 20)));
+    procs.reverse();
+    assert_eq!(pick(&procs, &[]), Some(("Chrome", 20)));
+}
