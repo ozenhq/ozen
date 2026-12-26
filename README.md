@@ -234,8 +234,9 @@ person, a new name, an ignored voice, or clears the tag. Click a line's text to 
 are refused.
 
 The **Record** control under the buttons sets the record mode, saved in the folder. **Always** (the default) starts
-recording when `ozen app` starts, and records until you pause or stop. **Meetings** starts by itself while a meeting
-app (Zoom, Chrome/Meet, Teams, Slack, FaceTime, Discord) uses the microphone, and stops 20 s after it releases it.
+recording when `ozen app` starts and at once when you pick it, and records until you pause or stop. **Meetings** starts
+by itself while a meeting app (Zoom, Teams, Slack, Discord, Chrome or Edge) uses the microphone, and stops 20 s after it
+releases it.
 Meetings works on Windows only. The panel shows the meeting app in use. A failed automatic start or stop, and the
 Meetings warning on a system without Windows recording, show under Warnings. On Linux, Always fails at launch for the
 same reason, because recording does not run there. The Windows record mode is not yet tested on a real Windows machine.
