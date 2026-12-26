@@ -15,6 +15,15 @@ const NAME_LIMIT: usize = 100; // characters
 /// One tags.json write at a time, whichever request makes it: each write reads the whole file first.
 static WRITE: Mutex<()> = Mutex::new(());
 
+/// A missing file is empty. One that cannot be read, or a tags.json that is not a JSON object, refuses the request:
+/// a write would drop what it holds.
+fn sound(path: &str, object: bool) -> bool {
+    match fs::read_to_string(path) {
+        Ok(text) => !object || serde_json::from_str::<Value>(&text).is_ok_and(|v| v.is_object()),
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
 fn known(id: &str) -> bool {
     panel::rows().iter().any(|r| panel::str_of(r, "id") == id)
 }
@@ -29,6 +38,9 @@ fn query_id(query: &str) -> Option<String> {
 
 /// `GET /api/menu?id=`: the entries of `ozen tag-menu`.
 pub fn menu(query: &str) -> Reply {
+    if !sound(panel::LINES, false) {
+        return refuse(500, &error::App::LinesFile);
+    }
     match query_id(query) {
         Some(id) => (
             200,
@@ -41,13 +53,27 @@ pub fn menu(query: &str) -> Reply {
 
 /// `GET /api/clip?id=`: the line's audio as audio/mp4, or the CLI's sentence when no audio is kept.
 pub fn clip(query: &str) -> Reply {
+    if !sound(panel::LINES, false) {
+        return refuse(500, &error::App::LinesFile);
+    }
     let Some(id) = query_id(query) else {
         return refuse(400, &error::App::BadId);
     };
-    match clips::clip_of(&id).and_then(|p| fs::read(p).map_err(|e| e.to_string())) {
-        Ok(bytes) => (200, "audio/mp4", bytes),
-        Err(why) => refuse(404, &error::App::NoClip(why)),
+    match clips::clip_of(&id) {
+        Ok(path) => match fs::read(path) {
+            Ok(bytes) => (200, "audio/mp4", bytes),
+            Err(e) => clip_failed(&clips::ClipError::Read(e.to_string())),
+        },
+        Err(clips::ClipError::NoClip(why)) => refuse(404, &error::App::NoClip(why)),
+        Err(clips::ClipError::NoLine(_)) => refuse(404, &error::App::BadId),
+        Err(e) => clip_failed(&e),
     }
+}
+
+/// A clip that could not be made or read: the cause to the terminal, a fixed sentence to the page.
+fn clip_failed(e: &clips::ClipError) -> Reply {
+    eprintln!("ozen app: clip: {e}");
+    refuse(500, &error::App::ClipFailed)
 }
 
 /// `POST /api/tag` with {"id", "name"} (an empty name clears the tag) or {"ignore": id, "all": bool}.
@@ -55,12 +81,18 @@ pub fn tag(body: &[u8], run: impl Fn(&[&str]) -> io::Result<Out>) -> Reply {
     let Ok(v) = serde_json::from_slice::<Value>(body) else {
         return refuse(400, &error::App::BadTag);
     };
+    if !sound(panel::LINES, false) {
+        return refuse(500, &error::App::LinesFile);
+    }
     let (ids, name) = match plan(&v) {
         Ok(plan) => plan,
         Err(why) => return refuse(400, &why),
     };
     {
         let _lock = WRITE.lock().unwrap_or_else(PoisonError::into_inner);
+        if !sound(TAGS, true) {
+            return refuse(500, &error::App::TagsFile);
+        }
         // an ignore is a new voice, named under the lock so two requests never pick the same name
         let name = name.unwrap_or_else(|| ignore::fresh(&read_map(TAGS)));
         if catch_unwind(AssertUnwindSafe(|| ignore::tag(&ids, &name))).is_err() {
@@ -89,7 +121,7 @@ fn plan(v: &Value) -> Result<(Vec<String>, Option<String>), error::App> {
         .as_str()
         .map(str::trim)
         .filter(|n| n.chars().count() <= NAME_LIMIT && !n.chars().any(char::is_control))
-        .ok_or(error::App::BadName)?;
+        .ok_or(error::App::BadName(NAME_LIMIT))?;
     Ok((vec![id.into()], Some(name.into())))
 }
 
@@ -129,7 +161,7 @@ fn retrain(run: impl Fn(&[&str]) -> io::Result<Out>) -> Reply {
         Err(e) => e.to_string(),
     };
     eprintln!("ozen app: ozen retrain: {why}");
-    refuse(500, &error::App::Retrain(why))
+    refuse(500, &error::App::Retrain)
 }
 
 #[cfg(test)]

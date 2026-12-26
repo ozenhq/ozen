@@ -55,6 +55,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #tag-menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: .25rem 0; }
 #tag-state.err { color: var(--err); }
 #tag-new button, #tag-close { margin-top: .75rem; }
+dialog h2 { margin-top: 0; }
+#tag-name-note { color: var(--err); margin: .25rem 0 0; }
 </style>
 </head>
 <body>
@@ -106,12 +108,15 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
   <h2 id="tag-h">Who said this?</h2>
   <p id="tag-line"></p>
   <p id="tag-state" role="status"></p>
+  <p id="tag-face" aria-hidden="true" hidden>(◕‿◕)</p>
   <audio id="tag-audio" controls hidden></audio>
   <fieldset id="tag-body">
     <div id="tag-menu"></div>
+    <p class="muted">Ignored voices are not transcribed from now on.</p>
     <form id="tag-new" hidden>
       <label for="tag-name">New person’s name</label>
-      <input id="tag-name" type="text" maxlength="100" required autocomplete="off" spellcheck="false">
+      <input id="tag-name" type="text" maxlength="100" required autocomplete="off" spellcheck="false" aria-describedby="tag-name-note">
+      <p id="tag-name-note" role="alert" hidden></p>
       <button type="submit">Tag this line</button>
     </form>
   </fieldset>
@@ -135,6 +140,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     return fetch(path, opt);
   };
+
+  const UNANSWERED = 'Ozen is not answering';
 
   const say = (text, failed) => {
     $('message').textContent = text ? (failed ? 'Not done: ' : '') + text : '';
@@ -252,7 +259,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 
   // `why` is the server's own sentence; none means the server could not be reached.
   const fail = (why) => {
-    const text = why ? why.replace(/\.?$/, '.') : 'Ozen is not answering. Check that `ozen app` still runs, then press Retry.';
+    const text = why ? why.replace(/\.?$/, '.') : UNANSWERED + '. Check that `ozen app` still runs, then press Retry.';
     if ($('error-text').textContent !== text) $('error-text').textContent = text;
     $('error').hidden = false;
     $('status').setAttribute('aria-busy', 'false');
@@ -293,7 +300,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
       say(j.message || (ok ? changed : 'the command failed'), !ok);
     } catch (e) {
       console.error('POST ' + path, e);
-      say('Ozen is not answering', true);
+      say(UNANSWERED, true);
     } finally {
       pending.delete(name);
       if (name === 'model' || name === 'server') models = ''; // a refused pick goes back to the chosen one

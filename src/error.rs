@@ -143,16 +143,22 @@ pub enum App {
     BadId,
     /// A tag request that is not {"id", "name"} or {"ignore", "all"}.
     BadTag,
-    /// A name over 100 characters, or with a control character.
-    BadName,
+    /// A name over the limit (in characters), or with a control character.
+    BadName(usize),
     /// "Ignore all" asked for a named speaker: only an unnamed speaker has that entry.
     NoIgnoreAll,
-    /// The line's audio is not kept: the CLI's sentence (`clips::clip_of`).
+    /// The line's audio is not kept: the CLI's sentence (`clips::ClipError::NoClip`).
     NoClip(String),
+    /// The line's audio could not be made or read: the cause goes to the terminal.
+    ClipFailed,
+    /// lines.jsonl exists but cannot be read: nothing is changed.
+    LinesFile,
+    /// tags.json exists but cannot be read or is not JSON: no tag is saved.
+    TagsFile,
     /// tags.json could not be written.
     Save,
     /// The tag was saved, but `ozen retrain` failed: the cause goes to the terminal.
-    Retrain(String),
+    Retrain,
     /// The named `ozen` command could not run or did not succeed. The cause goes to the terminal.
     Command(String),
 }
@@ -187,19 +193,29 @@ impl fmt::Display for App {
                 f.write_str("Ozen has no such line: pick the line in the transcript again")
             }
             Self::BadTag => f.write_str("Ozen did not understand that tag request"),
-            Self::BadName => f.write_str(
-                "a name can have up to 100 characters, with no line breaks or control characters",
+            Self::BadName(limit) => write!(
+                f,
+                "a name can have up to {limit} characters, with no line breaks or control characters"
             ),
             Self::NoIgnoreAll => {
                 f.write_str("only an unnamed speaker has lines to ignore all at once")
             }
             Self::NoClip(why) => f.write_str(why),
+            Self::ClipFailed => f.write_str(
+                "Ozen could not make the audio of this line: the window where `ozen app` runs has the details",
+            ),
+            Self::LinesFile => f.write_str(
+                "Ozen could not read lines.jsonl: check that the file can be read, then try again",
+            ),
+            Self::TagsFile => f.write_str(
+                "Ozen could not read tags.json, so the tag was not saved: check that the file is readable JSON",
+            ),
             Self::Save => f.write_str(
                 "Ozen could not save the tag: check that the ozen folder can be written",
             ),
-            Self::Retrain(why) => {
-                write!(f, "The tag is saved, but retraining failed: {why}")
-            }
+            Self::Retrain => f.write_str(
+                "The tag is saved, but retraining failed: the window where `ozen app` runs has the details",
+            ),
             Self::Command(name) => write!(
                 f,
                 "`ozen {name}` did not work. The window where `ozen app` runs has the details"

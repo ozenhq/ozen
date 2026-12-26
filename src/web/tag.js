@@ -1,5 +1,5 @@
   // "Who said this?": a speaker button opens the dialog. This is a fragment of page.html's script (it uses its
-  // `$`, `api`, `refresh` and `shown`), placed where the page's script marker is. Text is set with textContent only.
+  // `$`, `api`, `refresh`, `say`, `shown` and `UNANSWERED`), placed where the page's script marker is. Text is set with textContent only.
   const dlg = $('tag');
   let current = null; // the line id the dialog is for
   let audioUrl = null; // blob: URL of the clip being played; revoked when replaced or closed
@@ -7,6 +7,24 @@
   const note = (text, failed) => {
     $('tag-state').textContent = text;
     $('tag-state').classList.toggle('err', !!failed);
+    $('tag-face').hidden = !failed;
+  };
+
+  // The name form's own error, shown next to its field.
+  const nameNote = (text) => {
+    $('tag-name-note').textContent = text;
+    $('tag-name-note').hidden = !text;
+  };
+
+  // A reply belongs to the dialog only while it is open for the line the request was for.
+  const here = (id) => current === id && dlg.open;
+
+  // Logs a non-OK reply with its route and status. Returns the reply's text, or null when the reply is OK.
+  const refused = async (r, route) => {
+    if (r.ok) return null;
+    const text = await r.text();
+    console.error(route, r.status, text);
+    return text;
   };
 
   const stopAudio = () => {
@@ -32,53 +50,72 @@
     note('Loading the line…');
     try {
       const r = await api('/api/clip?id=' + encodeURIComponent(id));
-      if (!r.ok) return note(await r.text(), true);
+      const text = await refused(r, 'GET /api/clip');
+      if (!here(id)) return;
+      if (text !== null) return note(text, true);
       stopAudio();
       audioUrl = URL.createObjectURL(await r.blob());
       const a = $('tag-audio');
       a.src = audioUrl;
       a.hidden = false;
-      a.play().catch(() => {});
+      a.play().catch((e) => {
+        if (e.name === 'AbortError') return; // a stop or a newer clip interrupted it: not a failure
+        console.error('audio play', e);
+        if (here(id)) note('The audio did not play.', true);
+      });
       note('');
     } catch (e) {
       console.error('GET /api/clip', e);
-      note('Ozen is not answering', true);
+      if (here(id)) note(UNANSWERED, true);
     }
   };
 
-  // POST /api/tag answers {ok, message}. On success the dialog closes; on failure it stays open with the reason.
+  // POST /api/tag answers {ok, message}. On success the dialog closes; on failure it stays open with the reason,
+  // or, when it closed meanwhile, the reason goes to the page's message.
   const save = async (body) => {
     const id = current;
+    const focused = document.activeElement;
     busy(true);
     note('Saving the tag…');
+    let err = '';
     try {
       const r = await api('/api/tag', 'POST', body);
       const text = await r.text();
       let j;
       try { j = JSON.parse(text); } catch { j = { ok: false, message: text }; }
-      if (r.ok && j.ok === true) dlg.close();
-      else note(j.message || 'The tag did not change.', true);
+      if (r.ok && j.ok === true) { if (here(id)) dlg.close(); }
+      else {
+        console.error('POST /api/tag', r.status, text);
+        err = j.message || 'The tag did not change.';
+      }
     } catch (e) {
       console.error('POST /api/tag', e);
-      note('Ozen is not answering', true);
-    } finally {
-      busy(false);
-      await refresh();
-      if (!dlg.open) back(id);
+      err = UNANSWERED;
     }
+    busy(false);
+    await refresh();
+    if (err && here(id)) { note(err, true); focused?.focus(); }
+    else if (err) say(err, true);
+    if (!dlg.open) back(id);
   };
 
-  const showNew = () => {
+  // The name form opens directly under the "New person…" entry that was chosen.
+  const showNew = (entry) => {
+    entry.after($('tag-new'));
     $('tag-new').hidden = false;
+    nameNote('');
     $('tag-name').focus();
+    $('tag-new').querySelector('button[type="submit"]').scrollIntoView({ block: 'nearest' });
   };
 
   // The menu's entries are the server's (`ozen tag-menu`). "Ignore all" lists several lines; "Ignore this voice" one.
-  const choose = (e, id) => {
+  const choose = (e, id, entry) => {
     if (e.action === 'play') return play(id);
-    if (e.action === 'new') return showNew();
+    if (e.action === 'new') return showNew(entry);
     if (e.action === 'tag') return save({ id, name: e.arg });
-    return save({ ignore: id, all: e.arg.length > 1 });
+    const all = e.arg.length > 1;
+    if (all && !window.confirm(e.title + '? Ignored voices are not transcribed from now on.')) return;
+    return save({ ignore: id, all });
   };
 
   const showMenu = (list, id) => {
@@ -87,28 +124,32 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = e.title;
-      b.addEventListener('click', () => choose(e, id));
+      b.addEventListener('click', () => choose(e, id, b));
       return b;
     }));
   };
 
   const open = async (id) => {
     current = id;
+    busy(false);
     $('tag-line').textContent = shown.get(id).querySelector('p').textContent;
     $('tag-menu').replaceChildren();
     $('tag-new').hidden = true;
     $('tag-name').value = '';
+    nameNote('');
     note('Loading the choices…');
     dlg.showModal();
     try {
       const r = await api('/api/menu?id=' + encodeURIComponent(id));
-      if (!r.ok) return note(await r.text(), true);
+      const text = await refused(r, 'GET /api/menu');
+      if (!here(id)) return;
+      if (text !== null) return note(text, true);
       showMenu(await r.json(), id);
       note('');
       $('tag-menu').querySelector('button')?.focus();
     } catch (e) {
       console.error('GET /api/menu', e);
-      note('Ozen is not answering', true);
+      if (here(id)) note(UNANSWERED, true);
     }
   };
 
@@ -120,10 +161,15 @@
   $('tag-new').addEventListener('submit', (e) => {
     e.preventDefault();
     const name = $('tag-name').value.trim();
-    if (!name) return note('Type a name. To remove the tag, press Clear tag.', true);
+    if (!name) return nameNote('Type a name. To remove the tag, press Clear tag.');
+    nameNote('');
     save({ id: current, name });
   });
   $('tag-close').addEventListener('click', () => dlg.close());
+  $('tag-audio').addEventListener('error', (e) => {
+    console.error('audio', e);
+    if (dlg.open) note('The audio did not load.', true);
+  });
   dlg.addEventListener('close', () => {
     stopAudio();
     back(current);
