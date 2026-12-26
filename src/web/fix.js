@@ -49,9 +49,9 @@
         console.error('POST /api/fix', e);
         err = UNANSWERED;
       }
-      busy(false);
+      if (open === opened) busy(false); // a late reply must not re-enable a newer save
       await refresh();
-      if (err && here(open)) { note(err, true); fixText.focus(); }
+      if (err && here(open)) { note(err, true); fixText.focus({ preventScroll: true }); }
       else if (err) say(err, true);
       if (!fixDlg.open) back(id);
     };

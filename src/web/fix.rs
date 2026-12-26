@@ -60,3 +60,39 @@ fn failed(why: &str) -> Reply {
     eprintln!("ozen app: ozen fix: {why}");
     refuse(500, &error::App::Fix)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::fs;
+
+    #[test]
+    fn a_fix_among_500_lines_runs_ozen_fix_once() {
+        let _cwd = crate::CWD.lock().unwrap_or_else(PoisonError::into_inner);
+        let back = std::env::current_dir().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        std::env::set_current_dir(d.path()).unwrap();
+        let lines: String = (0..500)
+            .map(|i| {
+                let row =
+                    json!({"id": format!("r{i:03}"), "t": i as f64, "text": "hi", "e": [0.1]});
+                format!("{row}\n")
+            })
+            .collect();
+        fs::write("lines.jsonl", lines).unwrap();
+        let calls = RefCell::new(Vec::new());
+        let run = |args: &[&str]| -> io::Result<Out> {
+            calls.borrow_mut().push(args.join(" "));
+            Ok(Out {
+                ok: true,
+                out: String::new(),
+                err: String::new(),
+            })
+        };
+        let (status, _, _) = fix(br#"{"id":"r000","text":"Hi"}"#, run);
+        std::env::set_current_dir(back).unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(*calls.borrow(), ["fix r000 Hi"]);
+    }
+}
