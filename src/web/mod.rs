@@ -218,11 +218,12 @@ fn state(panel: &Panel) -> io::Result<Value> {
             eprintln!("ozen app: {e}");
             error::App::Command("health".into()).to_string()
         });
-    let health: Vec<String> = health
+    let mut health: Vec<String> = health
         .lines()
         .filter(|l| !l.trim().is_empty())
         .map(String::from)
         .collect();
+    health.extend(mode::health(panel));
     Ok(json!({
         "status": status,
         "controls": panel::controls_json(&status, false),
@@ -257,14 +258,13 @@ fn command(args: &[&str], panel: &Panel) -> Reply {
     let failed = || error::App::Command(args[0].to_string()).to_string();
     let (ok, message) = match ozen_run(args) {
         Ok(out) => {
-            let message = out.message();
             if !out.ok {
-                eprintln!("ozen app: ozen {}: {message}", args[0]);
+                eprintln!("ozen app: ozen {}: {}", args[0], out.message());
             }
-            if !out.ok && (message.is_empty() || message.contains("panicked")) {
-                (false, failed())
-            } else {
-                (out.ok, message)
+            match (out.ok, out.reason()) {
+                (true, _) => (true, out.message()),
+                (false, Some(reason)) => (false, reason),
+                (false, None) => (false, failed()),
             }
         }
         Err(e) => {

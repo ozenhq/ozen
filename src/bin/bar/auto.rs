@@ -1,7 +1,6 @@
 //! When to start or stop recording by itself: the record mode (Always, or Meetings: while a meeting app uses the
 //! microphone), overridden by the place you're at (auto record, record meetings only, or auto off).
 //! Acts only when "should be recording" flips, so a manual Pause or Stop sticks until the next flip.
-//! The macOS app (src/bin/bar) and the panel (src/web/mode.rs) both use it.
 
 /// A meeting app released the mic less than this long ago: still the same meeting (mute toggles, reconnects).
 pub const MEETING_GRACE: f64 = 20.0;
