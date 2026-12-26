@@ -2,12 +2,14 @@
   // `$`, `api`, `refresh`, `say`, `shown` and `UNANSWERED`), placed where the page's script marker is. Text is set with textContent only.
   const dlg = $('tag');
   let current = null; // the line id the dialog is for
+  let loading = false; // a clip request is running
   let audioUrl = null; // blob: URL of the clip being played; revoked when replaced or closed
 
   const note = (text, failed) => {
     $('tag-state').textContent = text;
     $('tag-state').classList.toggle('err', !!failed);
     $('tag-face').hidden = !failed;
+    if (text) $('tag-state').scrollIntoView({ block: 'nearest' });
   };
 
   // The name form's own error, shown next to its field.
@@ -37,7 +39,7 @@
     audioUrl = null;
   };
 
-  // The fieldset holds every control that a save or a clip request turns off.
+  // The fieldset holds every control that a save turns off.
   const busy = (on) => { $('tag-body').disabled = on; };
 
   // The line's speaker button, found again by line id: the list redraws after a tag.
@@ -47,6 +49,8 @@
   };
 
   const play = async (id) => {
+    if (loading) return; // two cuts of one clip would write the same file
+    loading = true;
     note('Loading the line…');
     try {
       const r = await api('/api/clip?id=' + encodeURIComponent(id));
@@ -67,6 +71,8 @@
     } catch (e) {
       console.error('GET /api/clip', e);
       if (here(id)) note(UNANSWERED, true);
+    } finally {
+      loading = false;
     }
   };
 
@@ -127,6 +133,13 @@
       b.addEventListener('click', () => choose(e, id, b));
       return b;
     }));
+    // said right under the ignore entries, not somewhere else in the dialog
+    const last = list.map((e) => e.action).lastIndexOf('ignore');
+    if (last < 0) return;
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = 'Ignored voices are not transcribed from now on.';
+    $('tag-menu').children[last].after(p);
   };
 
   const open = async (id) => {
