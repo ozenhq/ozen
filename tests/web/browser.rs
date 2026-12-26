@@ -180,6 +180,12 @@ fn panel_in_a_browser() {
     }
 
     // Start on this system: the CLI's message shows and the state stays.
+    // Windows records, so there it gets as far as looking for the recorder, which this folder lacks.
+    let why = if cfg!(windows) {
+        "the recorder is not built"
+    } else {
+        "macOS only"
+    };
     tab.find_element("#start")
         .expect("start")
         .click()
@@ -187,7 +193,7 @@ fn panel_in_a_browser() {
     wait_for(
         &tab,
         "the CLI message",
-        "document.getElementById('message').textContent.includes('macOS only')",
+        &format!("document.getElementById('message').textContent.includes('{why}')"),
     );
     assert_eq!(
         eval(&tab, "document.getElementById('status').textContent"),
