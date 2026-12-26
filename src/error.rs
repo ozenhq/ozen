@@ -49,7 +49,7 @@ pub struct RecNotBuilt;
 impl fmt::Display for RecNotBuilt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(
-            "rec.exe is missing from target\\release: unpack the release zip again, or run cargo build --release",
+            "the recorder is not built (no target\\release\\rec.exe): unpack the release zip again, or run cargo build --release",
         )
     }
 }
