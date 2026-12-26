@@ -170,7 +170,45 @@ fn a_record_mode_is_saved_and_shown() {
     assert_eq!(saved, "meetings");
     let auto = app.state()["auto"].clone();
     assert_eq!(auto["mode"], "meetings");
-    assert!(auto.get("meeting").is_some() && auto.get("error").is_some());
+    assert!(auto.get("meeting").is_some());
+    assert!(
+        auto.get("error").is_none(),
+        "errors are in health, not in auto"
+    );
+}
+
+#[test]
+fn an_unreadable_record_mode_file_gives_null_and_says_why() {
+    let dir = folder(&[]);
+    // a folder where the file should be: it exists, and it cannot be read as text
+    fs::create_dir(dir.path().join("record-mode")).expect("a folder in place of the file");
+    let app = App::start(dir.path());
+    let state = app.state();
+    assert!(state["auto"]["mode"].is_null(), "{}", state["auto"]);
+    let health = state["health"].as_array().expect("health lines");
+    assert!(
+        health.iter().any(|l| l
+            .as_str()
+            .is_some_and(|s| s.starts_with("Ozen could not read the record mode file"))),
+        "{health:?}"
+    );
+}
+
+// Meetings records only on Windows: elsewhere the panel says so. A Windows runner does not show this.
+#[test]
+#[cfg(not(windows))]
+fn meetings_mode_warns_that_it_only_records_on_windows() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let warning =
+        "Meetings mode: recording works only on Windows, so nothing records on this platform.";
+    let health = app.state()["health"].clone();
+    assert!(
+        health
+            .as_array()
+            .is_some_and(|lines| lines.iter().any(|l| l.as_str() == Some(warning))),
+        "{health}"
+    );
 }
 
 // Always starts a recording at launch, so these run only where that cannot record: not on a Windows runner.

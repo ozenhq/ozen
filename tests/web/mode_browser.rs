@@ -74,15 +74,11 @@ fn the_arrow_keys_switch_the_mode_and_the_file_follows() {
     );
     let saved = fs::read_to_string(dir.path().join("record-mode")).expect("the saved mode");
     assert_eq!(saved, "always");
-    // Always starts at once. Off Windows `ozen start` refuses, and the automatic line says so.
+    // Always starts at once. Off Windows `ozen start` refuses, and the failure shows under Warnings.
     wait_for(
         &tab,
-        "the automatic error",
-        "document.getElementById('auto-text').textContent.length > 0",
-    );
-    assert_eq!(
-        eval(&tab, "document.getElementById('auto-face').hidden"),
-        false
+        "the automatic start failure under Warnings",
+        "[...document.querySelectorAll('#warning-list li')].some(li => li.textContent.includes('Automatic start failed'))",
     );
     screenshot(&tab, "mode-always-error.png");
     tab.press_key("ArrowRight").expect("arrow");

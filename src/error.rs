@@ -149,6 +149,12 @@ pub enum App {
     BadMode,
     /// The record mode file cannot be written: the mode stays as it was.
     ModeFile,
+    /// The record mode file cannot be read: (the reason).
+    ModeRead(Option<String>),
+    /// An automatic start or stop failed: (the verb, the reason).
+    AutoCommand(&'static str, Option<String>),
+    /// A check that automatic recording makes failed: (the command, the reason).
+    AutoCheck(&'static str, Option<String>),
     /// A name or a text over its limit (in characters), or with a control character.
     TooLong(&'static str, usize),
     /// "Ignore all" asked for a named speaker: only an unnamed speaker has that entry.
@@ -173,6 +179,14 @@ pub enum App {
     FixesFile,
     /// `ozen fix` did not finish. The cause goes to the terminal.
     Fix,
+}
+
+/// The reason in a message when the command gave none: the window where `ozen app` runs shows it.
+#[cfg(not(target_os = "macos"))]
+fn why_of(why: &Option<String>) -> &str {
+    why.as_deref()
+        .filter(|w| !w.trim().is_empty())
+        .unwrap_or("the window where `ozen app` runs has the details")
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -210,6 +224,21 @@ impl fmt::Display for App {
             Self::BadMode => f.write_str("Ozen did not understand that record mode: pick Always or Meetings"),
             Self::ModeFile => f.write_str(
                 "Ozen could not save the record mode, so it did not change: check that the data folder is writable",
+            ),
+            Self::ModeRead(why) => write!(
+                f,
+                "Ozen could not read the record mode file: {}. Nothing starts or stops by itself. Check the file's permissions, or pick the mode again",
+                why_of(why)
+            ),
+            Self::AutoCommand(verb, why) => write!(
+                f,
+                "Automatic {verb} failed: {}. Fix the cause, or use the panel's buttons to {verb}",
+                why_of(why)
+            ),
+            Self::AutoCheck(what, why) => write!(
+                f,
+                "Automatic recording could not check {what}: {}. Nothing starts or stops by itself. Fix the cause; Ozen checks again every 2 seconds",
+                why_of(why)
             ),
             Self::TooLong(what, limit) => write!(
                 f,

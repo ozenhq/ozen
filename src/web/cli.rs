@@ -21,6 +21,12 @@ impl Out {
         };
         text.trim().to_string()
     }
+
+    /// Why the command failed: its message. None when there is none, or when it is a crash's text.
+    pub(super) fn reason(&self) -> Option<String> {
+        let text = self.message();
+        (!text.is_empty() && !text.contains("panicked")).then_some(text)
+    }
 }
 
 /// Runs this binary with fixed arguments. No shell, stdin closed.
