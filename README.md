@@ -209,7 +209,9 @@ background on the first start; until it's ready, people talking at once stay mer
 
 1. Install ffmpeg: `winget install Gyan.FFmpeg`, then open a new terminal.
 2. Download `ozen-latest-windows-x64.zip` (built by [release.yml](.github/workflows/release.yml) for each `v*` tag on
-   main) and unpack it in your home folder, so you have `%USERPROFILE%\ozen`.
+   main). In PowerShell, unpack it into your home folder, so you have `$HOME\ozen`:
+   `Expand-Archive -Force "$HOME\Downloads\ozen-latest-windows-x64.zip" -DestinationPath $HOME`.
+   To upgrade, first quit `ozen app`, run `.\ozen.exe stop`, and wait until `.\ozen.exe status` says `stopped`.
 3. In PowerShell, run `cd $HOME\ozen\target\release`. The binaries are not signed: if Windows blocks one, press
    **More info > Run anyway**.
 4. Choose the speech model: `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add the
