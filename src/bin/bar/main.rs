@@ -23,6 +23,9 @@ mod menu;
 mod model_section;
 pub(crate) mod places;
 mod prefs;
+#[path = "../../retrain_error.rs"]
+#[allow(dead_code)] // the app maps exit codes only
+mod retrain_error; // a failed retrain's exit code and its app wording
 mod sync_section;
 mod tag_menu;
 mod timebar;
@@ -339,6 +342,11 @@ define_class!(
             if let Some(n) = sender.identifier() {
                 self.forget_voice(&n.to_string());
             }
+        }
+
+        #[unsafe(method(retryRetrain:))]
+        fn retry_retrain_action(&self, _s: Option<&AnyObject>) {
+            self.change_voices(vec!["retrain".into()]);
         }
 
         #[unsafe(method(showVoiceLine:))]

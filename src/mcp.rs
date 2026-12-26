@@ -5,6 +5,7 @@
 use crate::fixes::read;
 use crate::meetings;
 use crate::places;
+use crate::retrain_error::RetrainError;
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -30,7 +31,8 @@ const APP_ID: &str = "com.tupe12334.ozen"; // Ozen.app's defaults domain, where 
 type Row = Map<String, Value>;
 type Reply = Result<String, String>;
 
-/// Run this binary with `args`; its stdout is the reply.
+/// Run this binary with `args`; its stdout is the reply. A failed retrain replies with what to do, not
+/// the raw panic. Only `retrain` and `tag` retrain: another command may forward a child's exit code 3 or 4.
 fn ozen(args: &[&str]) -> Reply {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let out = Command::new(me)
@@ -41,6 +43,13 @@ fn ozen(args: &[&str]) -> Reply {
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if out.status.success() {
         Ok(text)
+    } else if let Some(e) = out
+        .status
+        .code()
+        .filter(|_| matches!(args, ["retrain"] | ["tag", ..]))
+        .and_then(RetrainError::from_code)
+    {
+        Err(e.to_string())
     } else {
         Err(format!("{text}\n{}", String::from_utf8_lossy(&out.stderr))
             .trim()
