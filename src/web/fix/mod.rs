@@ -1,7 +1,7 @@
 //! Fixing a line's text from the panel (`POST /api/fix`), the same as `ozen fix ID TEXT`. Empty text removes the fix.
 //! The reply is like every refusal: a status and plain text, empty on success.
 use super::tag::{known, sound};
-use super::{Out, Reply, refuse, voiced};
+use super::{Out, Reply, log, refuse, voiced};
 use crate::{error, panel};
 use serde::Deserialize;
 use std::io;
@@ -56,7 +56,7 @@ fn plan(request: &Request) -> Result<(&str, &str), error::App> {
 
 /// `ozen fix` failed: the cause to the terminal, a fixed sentence to the page.
 fn failed(id: &str, why: &str) -> Reply {
-    eprintln!("ozen app: ozen fix {id}: {why}");
+    log::error(format_args!("ozen fix {id}: {why}"));
     refuse(500, &error::App::Fix)
 }
 
