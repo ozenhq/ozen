@@ -1,6 +1,7 @@
 name: release
 # A version tag (v1.2.3) on a commit in main: build the CLI, recorder and menu bar app (all Rust), pack them with the
 # tagged sources (the Python eval scripts among them), and upload a DMG and a tarball to R2 under their version and as latest.
+# Then a Windows zip of the same layout as the tarball, with ozen.exe and rec.exe.
 on:
   push:
     tags: ["v*"]
@@ -59,4 +60,43 @@ jobs:
               --cache-control "no-cache"
             echo "Download: $PUBLIC_URL/$name (latest: $PUBLIC_URL/ozen-latest-macos-arm64.$ext)" >> "$GITHUB_STEP_SUMMARY"
           done
+          '
+  windows:
+    needs: release # which checked the tag and the advisories
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static # no Visual C++ runtime to install
+        run: cargo build --release
+      - name: Package
+        # Unpacked in the home folder it is the ozen checkout ozen.exe looks for: two folders above the binary.
+        shell: bash
+        run: |
+          scripts/test-gate.sh run package bash -e -o pipefail -c '
+          mkdir -p pkg/ozen/target/release
+          git archive HEAD | tar -x -C pkg/ozen
+          cp target/release/ozen.exe target/release/rec.exe pkg/ozen/target/release/
+          echo "$GITHUB_REF_NAME" > pkg/ozen/.version
+          cd pkg && 7z a "../ozen-$GITHUB_REF_NAME-windows-x64.zip" ozen
+          '
+      - name: Upload to R2
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required # R2 rejects some of the CLI's default checksums
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          BUCKET: ${{ vars.R2_BUCKET }}
+          PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+        run: |
+          scripts/test-gate.sh run upload bash -e -o pipefail -c '
+          name="ozen-$GITHUB_REF_NAME-windows-x64.zip"
+          aws s3 cp "$name" "s3://$BUCKET/$name" --endpoint-url "$ENDPOINT"
+          aws s3 cp "$name" "s3://$BUCKET/ozen-latest-windows-x64.zip" --endpoint-url "$ENDPOINT" --cache-control "no-cache"
+          echo "Download: $PUBLIC_URL/$name (latest: $PUBLIC_URL/ozen-latest-windows-x64.zip)" >> "$GITHUB_STEP_SUMMARY"
           '
