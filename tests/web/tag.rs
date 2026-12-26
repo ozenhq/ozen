@@ -48,6 +48,12 @@ fn tag_routes_need_the_token_and_the_panel_origin() {
             403,
             "{path}"
         );
+        let rebound = [("Authorization", auth.as_str()), ("Host", "evil.example")];
+        assert_eq!(
+            send(app.port, method, path, &rebound, body).status,
+            403,
+            "{path}"
+        );
     }
     assert!(!dir.path().join("tags.json").exists());
 }

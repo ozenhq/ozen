@@ -99,6 +99,9 @@ fn the_speaker_opens_a_dialog_that_tags_and_returns_focus() {
         "the new speaker",
         "document.querySelector('#lines li[data-id=\"l499\"] .speaker').textContent.startsWith('Dana')",
     );
+    let tags = fs::read_to_string(dir.path().join("tags.json")).expect("tags.json");
+    let tags: Value = serde_json::from_str(&tags).expect("JSON");
+    assert_eq!(tags["l499"]["val"], "Dana", "saved on disk");
     wait_for(
         &tab,
         "focus back on the line",
