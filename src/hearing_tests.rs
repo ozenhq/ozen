@@ -97,6 +97,14 @@ fn a_server_needs_a_saved_line_and_a_valid_url() {
 }
 
 #[test]
+fn an_unknown_model_with_a_password_is_not_echoed() {
+    let d = tempfile::tempdir().unwrap();
+    let err = choose(d.path(), Some("ftp://user:hunter2@stt.example.com"), None).unwrap_err();
+    assert!(!err.contains("hunter2"), "{err}");
+    assert!(err.contains("ftp://stt.example.com"), "{err}");
+}
+
+#[test]
 fn language_is_the_main_one() {
     assert_eq!(language("תעשה merge רק אחרי שה review עבר"), Some("he"));
     assert_eq!(language("open the קובץ in the other window"), Some("en"));

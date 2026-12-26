@@ -197,3 +197,25 @@ fn the_url_and_name_are_checked_and_saved_as_one_line() {
     );
     assert!(Server::from_line("http://a b c").is_err());
 }
+
+#[test]
+fn an_error_never_shows_the_password() {
+    for url in [
+        "https://user:hunter 2@stt.example.com",
+        "https://user:hunter2@host:99999",
+        "ftp://user:hunter2@stt.example.com",
+    ] {
+        let e = Server::new(url, None).unwrap_err();
+        assert!(!e.to_string().contains("hunter"), "{e}");
+        assert!(!format!("{e:?}").contains("hunter"), "{e:?}");
+    }
+    assert_eq!(
+        redact("https://user:pa ss/w?x#y@host/v1"),
+        "https://host/v1"
+    );
+    assert_eq!(redact("user:pw@http://host"), "http://host");
+    assert_eq!(
+        redact("https://stt.example.com/v1"),
+        "https://stt.example.com/v1"
+    );
+}
