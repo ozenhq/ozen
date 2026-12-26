@@ -253,7 +253,11 @@ fn spawn_detached(c: &mut Command, out: Stdio, err: Stdio) {
 /// Pause and stop: SIGINT makes the recorder flush its chunk first. Windows has no such signal, so ozen asks with a file.
 fn stop_recorder() {
     if cfg!(windows) && running(REC) {
-        let _ = File::create(REC_STOP);
+        // a stop that was not asked for must not read as done: the recorder would go on
+        if let Err(e) = File::create(REC_STOP) {
+            eprintln!("{}", error::StopNotAsked(e));
+            exit(1);
+        }
     } else {
         signal(Signal::Interrupt, REC);
     }
@@ -266,6 +270,11 @@ fn wait_for_stop() {
             break;
         }
         sleep(Duration::from_millis(200));
+    }
+    // Still up after 3 s: taking the request back would leave it to exit later with nothing started in its place.
+    if Path::new(REC_STOP).exists() && running(REC) {
+        eprintln!("{}", error::StillStopping);
+        exit(1);
     }
     let _ = fs::remove_file(REC_STOP);
 }
