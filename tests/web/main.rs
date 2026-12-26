@@ -5,5 +5,3 @@
 mod browser;
 mod http;
 mod support;
-mod tag;
-mod tag_browser;
