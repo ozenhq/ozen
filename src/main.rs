@@ -508,6 +508,7 @@ fn main() {
         }
         // Record only: no transcriber to drain. A `process` run finishes the queue by itself.
         "stop" if Path::new(RECORD_ONLY).exists() => {
+            let _turn = starting(); // or this could remove the flag of a `record` started meanwhile
             stop_recorder();
             // `status` must not see the recorder without .record-only: it would start a transcriber
             for _ in 0..25 {

@@ -96,6 +96,7 @@ fn record_then_stop_starts_no_transcriber() {
     );
     ozen(dir.path(), &["stop"]);
     assert_eq!(ozen(dir.path(), &["status"]), "stopped");
+    assert!(!dir.path().join(".rec-stop").exists());
     assert!(!dir.path().join(".record-only").exists());
     assert!(!dir.path().join(".transcriber-started").exists());
 }

@@ -238,10 +238,7 @@ pub fn meeting_app() -> Option<&'static str> {
 #[cfg(windows)]
 #[allow(dead_code)] // the Windows recorder calls it; `ozen mic` only needs meeting_app
 pub fn meeting() -> Option<(&'static str, u32)> {
-    let mut holders = capturing_pids();
-    // not the recorder itself: its parent has exited, and Windows may have given that pid to a meeting app
-    holders.retain(|&pid| pid != std::process::id());
-    meeting_apps::pick(&processes(), &holders)
+    meeting_apps::pick(&processes(), &capturing_pids())
 }
 
 #[cfg(all(test, target_os = "macos"))]
