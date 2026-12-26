@@ -211,13 +211,13 @@ impl fmt::Display for StopNotAsked {
 
 impl std::error::Error for StopNotAsked {}
 
-/// Start came while the last recorder had not exited yet.
+/// Start or stop came while the last recorder had not exited yet.
 #[derive(Debug)]
 pub struct StillStopping;
 
 impl fmt::Display for StillStopping {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the recorder is still stopping: press Start again in a few seconds")
+        f.write_str("the recorder is still stopping: try again in a few seconds")
     }
 }
 
