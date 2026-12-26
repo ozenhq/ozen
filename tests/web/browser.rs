@@ -145,6 +145,8 @@ fn panel_in_a_browser() {
         "solid"
     );
     tab.press_key("Tab").expect("tab");
+    assert_eq!(eval(&tab, "document.activeElement.id"), "mode-meetings");
+    tab.press_key("Tab").expect("tab");
     assert_eq!(eval(&tab, "document.activeElement.id"), "model");
 
     // Desktop, then phone width: no horizontal scroll, Stop still on screen.

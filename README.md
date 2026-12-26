@@ -233,6 +233,14 @@ and it can set a speech server. Click a line's speaker to say who said it: the d
 person, a new name, an ignored voice, or clears the tag. Click a line's text to fix it; empty text removes the fix. One `ozen app` runs per folder. Each run makes a new token; requests without it, or from another host or origin,
 are refused.
 
+The **Record** control under the buttons sets the record mode, saved in the folder. **Always** (the default) starts
+recording when `ozen app` starts and at once when you pick it, and records until you pause or stop. **Meetings** starts
+by itself while a meeting app (Zoom, Teams, Slack, Discord, Chrome or Edge) uses the microphone, and stops 20 s after it
+releases it.
+Meetings works on Windows only. The panel shows the meeting app in use. A failed automatic start or stop, and the
+Meetings warning on a system without Windows recording, show under Warnings. On Linux, Always fails at launch for the
+same reason, because recording does not run there. The Windows record mode is not yet tested on a real Windows machine.
+
 Only Windows records; on Linux, Start and Resume show a message. On a Windows older than 10 version 2004, or with a
 meeting app ozen doesn't know, ozen records the call from the default output device only, so set the call's speaker to
 that device. Not on Windows or Linux yet: the timeline and meetings; an installer or Start menu entry.

@@ -5,6 +5,7 @@
 mod browser;
 mod fix;
 mod http;
+mod mode_browser;
 mod support;
 mod tag;
 mod tag_browser;
