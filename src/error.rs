@@ -145,8 +145,8 @@ pub enum App {
     BadId,
     /// A tag request that is not {"id", "name"} or {"ignore", "all"}.
     BadTag,
-    /// A name over the limit (in characters), or with a control character.
-    BadName(usize),
+    /// A name or a text over its limit (in characters), or with a control character.
+    TooLong(&'static str, usize),
     /// "Ignore all" asked for a named speaker: only an unnamed speaker has that entry.
     NoIgnoreAll,
     /// The line's audio is not kept: the CLI's sentence (`clips::ClipError::NoClip`).
@@ -163,6 +163,12 @@ pub enum App {
     Retrain,
     /// The named `ozen` command could not run or did not succeed. The cause goes to the terminal.
     Command(String),
+    /// A fix request that is not {"id", "text"} with a text: a bad request must never remove a fix.
+    BadFix,
+    /// fixes.json exists but cannot be read or is not JSON: no fix is saved.
+    FixesFile,
+    /// `ozen fix` did not finish. The cause goes to the terminal.
+    Fix,
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -192,12 +198,14 @@ impl fmt::Display for App {
             ),
             Self::ModelName => f.write_str("the model name must be one word"),
             Self::BadId => {
-                f.write_str("Ozen has no such line: pick the line in the transcript again")
+                f.write_str(
+                    "Ozen does not show this line: it may have been deleted or hidden. Pick a line in the transcript again",
+                )
             }
             Self::BadTag => f.write_str("Ozen did not understand that tag request"),
-            Self::BadName(limit) => write!(
+            Self::TooLong(what, limit) => write!(
                 f,
-                "a name can have up to {limit} characters, with no line breaks or control characters"
+                "a {what} can have up to {limit} characters, with no line breaks or control characters"
             ),
             Self::NoIgnoreAll => {
                 f.write_str("only an unnamed speaker has lines to ignore all at once")
@@ -221,6 +229,13 @@ impl fmt::Display for App {
             Self::Command(name) => write!(
                 f,
                 "`ozen {name}` did not work. The window where `ozen app` runs has the details"
+            ),
+            Self::BadFix => f.write_str("Ozen did not understand that fix request"),
+            Self::FixesFile => f.write_str(
+                "Ozen could not read fixes.json, so the text was not changed: check that the file is readable JSON",
+            ),
+            Self::Fix => f.write_str(
+                "Fixing the text did not finish: check the line in the transcript, then save it again. The window where `ozen app` runs has the details",
             ),
         }
     }

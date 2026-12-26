@@ -18,10 +18,10 @@ h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
 h2 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
 p { margin: .4rem 0; }
 .muted { color: var(--muted); }
-button, select, input, summary { font: inherit; min-height: 44px; }
+button, select, input, textarea, summary { font: inherit; min-height: 44px; }
 button { padding: .3rem .9rem; border: 1px solid var(--fg); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; border-style: dashed; }
-select, input { width: 100%; max-width: 100%; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+select, input, textarea { width: 100%; max-width: 100%; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 label { display: block; margin: .6rem 0 .2rem; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 #top { position: sticky; top: 0; max-height: 50vh; overflow: auto; background: var(--bg); padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
@@ -44,6 +44,7 @@ summary { cursor: pointer; }
 #lines .meta { font-size: .9rem; color: var(--muted); }
 #lines .meta .speaker { margin-left: .5rem; font-weight: 600; border-color: var(--line); }
 #lines p { margin: .15rem 0 0; }
+#lines button.text { display: block; width: 100%; min-height: 44px; padding: .3rem 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: start; text-decoration: underline dotted var(--line); text-underline-offset: .2em; }
 #lines .ignored { color: var(--muted); }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 dialog { width: min(32rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; overflow-wrap: anywhere; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }
@@ -57,6 +58,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #tag-new button, #tag-close { margin-top: .75rem; }
 dialog h2 { margin-top: 0; }
 #tag-name-note { color: var(--err); margin: .25rem 0 0; }
+#fix-state.err { color: var(--err); }
+#fix-form button, #fix-close { margin-top: .75rem; }
 </style>
 </head>
 <body>
@@ -121,6 +124,20 @@ dialog h2 { margin-top: 0; }
   </fieldset>
   <button id="tag-close" type="button">Close</button>
 </dialog>
+<dialog id="fix" aria-labelledby="fix-h">
+  <h2 id="fix-h">Fix the text</h2>
+  <p id="fix-state" role="status"></p>
+  <p id="fix-face" aria-hidden="true" hidden>(◕‿◕)</p>
+  <form id="fix-form">
+    <fieldset id="fix-body">
+      <label for="fix-text">Right text</label>
+      <textarea id="fix-text" rows="3" maxlength="FIX_TEXT_LIMIT" aria-describedby="fix-hint"></textarea>
+      <p id="fix-hint" class="muted">Leave empty to remove your fix. Enter saves.</p>
+      <button type="submit">Save</button>
+    </fieldset>
+  </form>
+  <button id="fix-close" type="button">Close</button>
+</dialog>
 <script>
 (() => {
   'use strict';
@@ -144,6 +161,11 @@ dialog h2 { margin-top: 0; }
 
   const say = (text, failed) => {
     $('message').textContent = text ? (failed ? 'Not done: ' : '') + text : '';
+    if (!text || !failed) return;
+    const face = document.createElement('span'); // decoration: not read aloud
+    face.setAttribute('aria-hidden', 'true');
+    face.textContent = ' (◕‿◕)';
+    $('message').append(face);
   };
 
   // A pending command disables its button at once; the state decides the rest.
@@ -174,7 +196,15 @@ dialog h2 { margin-top: 0; }
     meta.append(time, who);
     const text = document.createElement('p');
     text.dir = line.rtl ? 'rtl' : 'ltr';
-    text.textContent = line.text;
+    if (!line.fixable) text.textContent = line.text; // a note, or a line with no voiceprint
+    else {
+      const fixable = document.createElement('button');
+      fixable.type = 'button';
+      fixable.className = 'text';
+      fixable.textContent = line.text;
+      fixable.setAttribute('aria-label', line.text + ', fix this text');
+      text.append(fixable);
+    }
     li.replaceChildren(meta, text);
   };
 
@@ -320,6 +350,7 @@ dialog h2 { margin-top: 0; }
   $('retry').addEventListener('click', refresh);
 
 /*TAG_JS*/
+/*FIX_JS*/
   // one poll at a time: a slow answer must not overwrite a newer one
   const poll = () => refresh().finally(() => setTimeout(poll, 2000));
   poll();

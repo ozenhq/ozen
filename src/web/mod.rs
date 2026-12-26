@@ -1,7 +1,8 @@
 //! `ozen app` off macOS: a panel on 127.0.0.1 that only calls the ozen CLI. Windows adds a tray icon (tray.rs).
 //! The page holds no data; every `/api` call needs the token that the URL's fragment carries.
-use crate::{error, hearing, panel};
+use crate::{error, fixes, hearing, panel};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -10,12 +11,14 @@ use std::sync::Arc;
 use std::thread;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod fix;
 mod tag;
 #[cfg(windows)]
 mod tray;
 
 const PAGE: &str = include_str!("page.html");
 const TAG_JS: &str = include_str!("tag.js"); // the tag dialog's script, put in the page where its marker is
+const FIX_JS: &str = include_str!("fix/fix.js"); // the fix dialog's script, after the tag dialog's
 const LOCK: &str = ".app.lock"; // held while `ozen app` runs: a second one in this folder is refused
 const BODY_LIMIT: u64 = 4096;
 const MODELS: [&str; 4] = ["whisper", "fast", "mine", "server"];
@@ -32,6 +35,8 @@ type Reply = (u16, &'static str, Vec<u8>);
 
 fn page() -> String {
     PAGE.replace("/*TAG_JS*/", TAG_JS)
+        .replace("/*FIX_JS*/", FIX_JS)
+        .replace("FIX_TEXT_LIMIT", &fix::TEXT_LIMIT.to_string())
 }
 
 /// Serves the panel until the process ends (Ctrl+C, or Quit in the tray on Windows).
@@ -138,6 +143,10 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
             Some(body) => tag::tag(&body, ozen_run),
             None => refuse(400, &error::App::BadTag),
         },
+        (Method::Post, "/api/fix") => match read_body(req) {
+            Some(body) => fix::fix(&body, ozen_run),
+            None => refuse(400, &error::App::BadFix),
+        },
         _ => refuse(404, &error::App::NotFound),
     }
 }
@@ -201,9 +210,27 @@ fn state() -> io::Result<Value> {
         "status": status,
         "controls": panel::controls_json(&status, false),
         "health": health,
-        "lines": panel::transcript_json("")["lines"],
+        "lines": lines(),
         "models": hearing::menu(Path::new("")),
     }))
+}
+
+/// The ids of the lines `ozen fix` takes: those with a voiceprint. The page offers them and `/api/fix` accepts them.
+fn voiced() -> HashSet<String> {
+    fixes::lines()
+        .iter()
+        .map(|r| panel::str_of(r, "id").to_string())
+        .collect()
+}
+
+/// The transcript's lines, each with `fixable`.
+fn lines() -> Value {
+    let mut lines = panel::transcript_json("")["lines"].take();
+    let voiced = voiced();
+    for line in lines.as_array_mut().into_iter().flatten() {
+        line["fixable"] = json!(line["id"].as_str().is_some_and(|id| voiced.contains(id)));
+    }
+    lines
 }
 
 /// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's
