@@ -19,8 +19,19 @@ static WRITE: Mutex<()> = Mutex::new(());
 /// a write would drop what it holds.
 fn sound(path: &str, object: bool) -> bool {
     match fs::read_to_string(path) {
-        Ok(text) => !object || serde_json::from_str::<Value>(&text).is_ok_and(|v| v.is_object()),
-        Err(e) => e.kind() == io::ErrorKind::NotFound,
+        Ok(text) if object => match serde_json::from_str::<serde_json::Map<String, Value>>(&text) {
+            Ok(_) => true,
+            Err(e) => {
+                eprintln!("ozen app: {path}: {e}");
+                false
+            }
+        },
+        Ok(_) => true,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+        Err(e) => {
+            eprintln!("ozen app: {path}: {e}");
+            false
+        }
     }
 }
 

@@ -258,13 +258,29 @@ impl fmt::Display for StopNotAsked {
 
 impl std::error::Error for StopNotAsked {}
 
-/// Start came while the last recorder had not exited yet.
+/// A file or folder in the ozen folder could not be created, opened or locked.
+#[derive(Debug)]
+pub struct FolderWrite(pub &'static str, pub std::io::Error);
+
+impl fmt::Display for FolderWrite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "ozen could not write {} in its folder ({}): check that you can write there, then try again",
+            self.0, self.1
+        )
+    }
+}
+
+impl std::error::Error for FolderWrite {}
+
+/// Start or stop came while the last recorder had not exited yet.
 #[derive(Debug)]
 pub struct StillStopping;
 
 impl fmt::Display for StillStopping {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the recorder is still stopping: press Start again in a few seconds")
+        f.write_str("the recorder is still stopping: try again in a few seconds")
     }
 }
 
