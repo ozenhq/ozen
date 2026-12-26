@@ -1,5 +1,5 @@
   // "Who said this?": a speaker button opens the dialog. This is a fragment of page.html's script (it uses its
-  // `$`, `api`, `refresh`, `say`, `shown` and `UNANSWERED`), placed where the page's script marker is. Text is set with textContent only.
+  // `$`, `api`, `refresh`, `say`, `shown` and `ERRORS`), placed where the page's script marker is. Text is set with textContent only.
   const dlg = $('tag');
   let current = null; // the line id the dialog is for
   let loading = null; // the line id whose clip is being fetched
@@ -21,12 +21,12 @@
   // A reply belongs to the dialog only while it is open for the line the request was for.
   const here = (id) => current === id && dlg.open;
 
-  // Logs a non-OK reply with its route and status. Returns the reply's text, or null when the reply is OK.
+  // Logs a non-OK reply with its route and status. Returns the reply's text (ERRORS.refused when empty), or null when OK.
   const refused = async (r, route) => {
     if (r.ok) return null;
     const text = await r.text();
     console.error(route, r.status, text);
-    return text;
+    return text || ERRORS.refused;
   };
 
   const stopAudio = () => {
@@ -53,24 +53,29 @@
     loading = id;
     note('Loading the line…');
     try {
-      const r = await api('/api/clip?id=' + encodeURIComponent(id));
-      const text = await refused(r, 'GET /api/clip');
+      let text = null, blob = null;
+      try {
+        const r = await api('/api/clip?id=' + encodeURIComponent(id));
+        text = await refused(r, 'GET /api/clip');
+        if (text === null) blob = await r.blob();
+      } catch (e) {
+        console.error('GET /api/clip', e);
+        if (here(id)) note(ERRORS.net, true);
+        return;
+      }
       if (!here(id)) return;
       if (text !== null) return note(text, true);
       stopAudio();
-      audioUrl = URL.createObjectURL(await r.blob());
+      audioUrl = URL.createObjectURL(blob);
       const a = $('tag-audio');
       a.src = audioUrl;
       a.hidden = false;
       a.play().catch((e) => {
         if (e.name === 'AbortError') return; // a stop or a newer clip interrupted it: not a failure
         console.error('audio play', e);
-        if (here(id)) note('The audio did not play.', true);
+        if (here(id)) note(ERRORS.audioPlay, true);
       });
       note('');
-    } catch (e) {
-      console.error('GET /api/clip', e);
-      if (here(id)) note(UNANSWERED, true);
     } finally {
       if (loading === id) loading = null;
     }
@@ -92,11 +97,11 @@
       if (r.ok && j.ok === true) { if (here(id)) dlg.close(); }
       else {
         console.error('POST /api/tag', r.status, text);
-        err = j.message || 'The tag did not change.';
+        err = j.message || ERRORS.tag;
       }
     } catch (e) {
       console.error('POST /api/tag', e);
-      err = UNANSWERED;
+      err = ERRORS.net;
     }
     busy(false);
     await refresh();
@@ -153,18 +158,29 @@
     nameNote('');
     note('Loading the choices…');
     dlg.showModal();
+    let text = null, body = null;
     try {
       const r = await api('/api/menu?id=' + encodeURIComponent(id));
-      const text = await refused(r, 'GET /api/menu');
-      if (!here(id)) return;
-      if (text !== null) return note(text, true);
-      showMenu(await r.json(), id);
-      note('');
-      $('tag-menu').querySelector('button')?.focus();
+      text = await refused(r, 'GET /api/menu');
+      if (text === null) body = await r.text();
     } catch (e) {
       console.error('GET /api/menu', e);
-      if (here(id)) note(UNANSWERED, true);
+      if (here(id)) note(ERRORS.net, true);
+      return;
     }
+    if (!here(id)) return;
+    if (text !== null) return note(text, true);
+    let list;
+    try { list = JSON.parse(body); } catch (e) {
+      console.error('GET /api/menu', e);
+      return note(ERRORS.parse, true);
+    }
+    try { showMenu(list, id); } catch (e) {
+      console.error('menu', e);
+      return note(ERRORS.render, true);
+    }
+    note('');
+    $('tag-menu').querySelector('button')?.focus();
   };
 
   $('lines').addEventListener('click', (e) => {
@@ -175,14 +191,14 @@
   $('tag-new').addEventListener('submit', (e) => {
     e.preventDefault();
     const name = $('tag-name').value.trim();
-    if (!name) return nameNote('Type a name. To remove the tag, press Clear tag.');
+    if (!name) return nameNote(ERRORS.nameEmpty);
     nameNote('');
     save({ id: current, name });
   });
   $('tag-close').addEventListener('click', () => dlg.close());
   $('tag-audio').addEventListener('error', (e) => {
     console.error('audio', e);
-    if (dlg.open) note('The audio did not load.', true);
+    if (dlg.open) note(ERRORS.audioLoad, true);
   });
   dlg.addEventListener('close', () => {
     stopAudio();

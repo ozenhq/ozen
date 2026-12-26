@@ -91,7 +91,7 @@ dialog h2 { margin-top: 0; }
   </section>
   <p id="message" role="status"></p>
   <div id="error" role="alert" hidden>
-    <p id="error-text">Ozen is not answering.</p>
+    <p id="error-text"></p>
     <p aria-hidden="true">(◕‿◕)</p>
     <button id="retry" type="button">Retry</button>
   </div>
@@ -154,6 +154,7 @@ dialog h2 { margin-top: 0; }
 <script>
 (() => {
   'use strict';
+/*ERRORS_JS*/
   const token = location.hash.slice(1);
   const $ = (id) => document.getElementById(id);
   const WORDS = { recording: 'Recording', paused: 'Paused', stopped: 'Stopped', stopping: 'Stopping', processing: 'Processing' };
@@ -169,8 +170,6 @@ dialog h2 { margin-top: 0; }
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     return fetch(path, opt);
   };
-
-  const UNANSWERED = 'Ozen is not answering';
 
   const say = (text, failed) => {
     $('message').textContent = text ? (failed ? 'Not done: ' : '') + text : '';
@@ -206,7 +205,6 @@ dialog h2 { margin-top: 0; }
   const draw = (li, line) => {
     const key = JSON.stringify(line);
     if (li.dataset.key === key) return;
-    li.dataset.key = key;
     li.classList.toggle('ignored', !!line.ignored);
     const meta = document.createElement('div');
     meta.className = 'meta';
@@ -230,6 +228,7 @@ dialog h2 { margin-top: 0; }
       text.append(fixable);
     }
     li.replaceChildren(meta, text);
+    li.dataset.key = key; // only after the write, so a failed write is tried again
   };
 
   // Brings the list to the server's rows: moves and redraws only what differs, drops what left, and follows the
@@ -293,7 +292,6 @@ dialog h2 { margin-top: 0; }
     $('warning-list').dataset.key = health;
     const key = JSON.stringify(s.models);
     if (key !== models) {
-      models = key;
       $('model').replaceChildren(...s.models.map((m) => {
         const o = document.createElement('option');
         o.value = m.id;
@@ -302,6 +300,7 @@ dialog h2 { margin-top: 0; }
         o.selected = m.on;
         return o;
       }));
+      models = key; // after the write, so a failed write is tried again
     }
     $('model').disabled = false;
     $('use-model').disabled = pending.has('model');
@@ -311,32 +310,38 @@ dialog h2 { margin-top: 0; }
   // The status region is announced on change only.
   const word = (text) => { if ($('status').textContent !== text) $('status').textContent = text; };
 
-  // `why` is the server's own sentence; none means the server could not be reached.
-  const fail = (why) => {
-    const text = why ? why.replace(/\.?$/, '.') : UNANSWERED + '. Check that `ozen app` still runs, then press Retry.';
-    if ($('error-text').textContent !== text) $('error-text').textContent = text;
+  // `text` goes in the error box; `status` is the status line's word. Every control is off until the next poll works.
+  const fail = (text, status) => {
+    const msg = text.replace(/\.?$/, '.');
+    if ($('error-text').textContent !== msg) $('error-text').textContent = msg;
     $('error').hidden = false;
     $('status').setAttribute('aria-busy', 'false');
-    word('No connection');
-    for (const k of ['start', 'pause', 'stop']) $(k).disabled = true;
+    word(status);
+    for (const k of ['start', 'pause', 'stop', 'use-model', 'server-submit']) $(k).disabled = true;
     $('model').disabled = true;
-    $('use-model').disabled = true;
     $('mode-set').disabled = true;
   };
 
+  // Each failure has its own text: no connection, a refused request, an answer that is not JSON, a page that cannot show it.
   const refresh = async () => {
+    let text;
     try {
       const r = await api('/api/state');
+      text = await r.text();
       if (!r.ok) {
-        const why = await r.text();
-        console.error('GET /api/state', r.status, why);
-        return fail(why);
+        console.error('GET /api/state', r.status, text);
+        return fail(text || ERRORS.refused, 'No connection'); // the server's own reason wins
       }
-      show(await r.json());
     } catch (e) {
       console.error('GET /api/state', e);
-      fail();
+      return fail(ERRORS.net, 'No connection');
     }
+    let s;
+    try { s = JSON.parse(text); } catch (e) {
+      console.error('GET /api/state', e);
+      return fail(ERRORS.parse, 'Page error');
+    }
+    try { show(s); } catch (e) { console.error('show', e); fail(ERRORS.render, 'Page error'); }
   };
 
   // The command answers {ok, message}. A failed command keeps the state the page showed before.
@@ -352,10 +357,10 @@ dialog h2 { margin-top: 0; }
       const ok = r.ok && j.ok === true;
       if (!ok) console.error('POST ' + path, r.status, j.message);
       const changed = name === 'model' || name === 'server' ? 'Speech model changed.' : '';
-      say(j.message || (ok ? changed : 'the command failed'), !ok);
+      say(j.message || (ok ? changed : ERRORS.command), !ok);
     } catch (e) {
       console.error('POST ' + path, e);
-      say(UNANSWERED, true);
+      say(ERRORS.net, true);
     } finally {
       pending.delete(name);
       if (name === 'model' || name === 'server') models = ''; // a refused pick goes back to the chosen one

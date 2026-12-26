@@ -1,5 +1,5 @@
   // "Fix the text": a line's text button opens the dialog. This is a fragment of page.html's script (it uses its
-  // `$`, `api`, `refresh`, `say`, `shown` and `UNANSWERED`), placed where the page's script marker is. Text is set with
+  // `$`, `api`, `refresh`, `say`, `shown` and `ERRORS`), placed where the page's script marker is. Text is set with
   // value and textContent only. The block keeps its names apart from tag.js.
   {
     const fixDlg = $('fix');
@@ -39,12 +39,12 @@
         const r = await api('/api/fix', 'POST', { id, text: fixText.value.replace(/\n/g, ' ') });
         if (r.ok) { if (here(open)) fixDlg.close(); }
         else {
-          err = (await r.text()) || UNANSWERED;
+          err = (await r.text()) || ERRORS.fix; // the server's own reason wins
           console.error('POST /api/fix', r.status, err);
         }
       } catch (e) {
         console.error('POST /api/fix', e);
-        err = UNANSWERED;
+        err = ERRORS.net;
       }
       if (open === opened) busy(false); // a late reply must not re-enable a newer save
       await refresh();
