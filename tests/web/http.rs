@@ -1,7 +1,9 @@
 //! The panel server's HTTP checks: the token, Host and Origin, the state, and the model POST.
 use crate::support::{App, chosen, fixture, folder, send};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::fs;
+use std::io;
+use std::net::TcpListener;
 
 #[test]
 fn requests_without_or_with_a_wrong_token_get_401() {
@@ -202,4 +204,28 @@ fn state_answers_the_last_400_lines() {
     assert_eq!(lines[0]["id"], "l100");
     assert_eq!(lines[399]["id"], "l499");
     assert_eq!(lines[0]["rtl"], true, "l100 is a Hebrew line");
+}
+
+#[test]
+fn state_makes_no_network_call_however_many_lines() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let port = listener.local_addr().expect("the port").port();
+    let rows: String = (0..500)
+        .map(|i| json!({"id": format!("l{i:03}"), "t": 1_700_000_000 + i * 10, "spk": "a", "src": "room", "text": "hello there"}).to_string() + "\n")
+        .collect();
+    // the server is the choice, saved the way `ozen model <url>` saves it
+    let dir = folder(&[
+        ("lines.jsonl", rows),
+        (".model", "server\n".to_string()),
+        (".model-server", format!("http://127.0.0.1:{port}/v1")),
+    ]);
+    let app = App::start(dir.path());
+    let v = app.state();
+    assert_eq!(v["lines"].as_array().expect("lines").len(), 400);
+    match listener.accept() {
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+        Ok((_, from)) => panic!("the app connected to the speech server from {from}"),
+        Err(e) => panic!("accept: {e}"),
+    }
 }
