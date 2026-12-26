@@ -1,11 +1,11 @@
 //! The Windows tray icon: a state icon, the menu, and the Win32 loop that keeps both current. Windows only.
 //! A background thread polls the CLI. The loop on the main thread applies the latest state on a timer, because
 //! the menu items belong to that thread. Commands run on their own threads, never on the loop.
-use super::{ozen_run, read};
+use super::{log, ozen_run, read};
 use crate::error::{self, NoTray};
 use crate::panel;
 use serde_json::Value;
-use std::io;
+use std::fmt::Display;
 use std::iter::once;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -111,9 +111,9 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(once(0)).collect()
 }
 
-/// A failure the person must see: the tray has no other place for a message.
-fn alert(text: &str) {
-    eprintln!("ozen app: {text}");
+/// A failure the person must see: the tray has no other place for a message. `logged` goes to the log, not `text`.
+fn alert(text: &str, logged: impl Display) {
+    log::error(logged);
     let (text, title) = (wide(text), wide("Ozen"));
     // SAFETY: both strings are NUL terminated and live through the call
     unsafe { MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONWARNING) };
@@ -137,20 +137,21 @@ pub fn open(url: &str) {
     if done as usize <= 32 {
         let url = url.to_string();
         thread::spawn(move || {
-            alert(&format!(
-                "Ozen could not open your browser. Open this address yourself: {url}"
-            ));
+            // the URL holds the token: it is shown in the box, never logged
+            alert(
+                &format!("Ozen could not open your browser. Open this address yourself: {url}"),
+                "could not open the browser",
+            );
         });
     }
 }
 
 /// The CLI's state, read on the poll thread. A failed read shows as needing attention, never as the old state.
 fn view() -> View {
-    let failed = |e: io::Error| eprintln!("ozen app: {e}");
     // read apart: a failed health check must not disable Stop
-    let status = read(&["status"]).map_err(failed).unwrap_or_default();
+    let status = read(&["status"]).map_err(log::warn).unwrap_or_default();
     let warning = read(&["health"])
-        .map_err(failed)
+        .map_err(log::warn)
         .map_or(true, |h| !h.is_empty())
         || status.is_empty();
     View {
@@ -162,19 +163,14 @@ fn view() -> View {
 
 /// Runs one command and tells the person when it fails.
 fn run_command(name: &str) -> bool {
-    match ozen_run(&[name]) {
-        Ok(out) if out.ok => true,
-        Ok(out) => {
-            eprintln!("ozen app: ozen {name}: {}", out.message());
-            alert(&error::App::Command(name.to_string()).to_string());
-            false
-        }
-        Err(e) => {
-            eprintln!("ozen app: ozen {name}: {e}");
-            alert(&error::App::Command(name.to_string()).to_string());
-            false
-        }
-    }
+    let detail = match ozen_run(&[name]) {
+        Ok(out) if out.ok => return true,
+        Ok(out) => out.message(),
+        Err(e) => e.to_string(),
+    };
+    let text = error::App::Command(name.to_string()).to_string();
+    alert(&text, format_args!("ozen {name}: {detail}"));
+    false
 }
 
 /// Runs one command off the loop; the poll shows the result.
@@ -244,10 +240,10 @@ impl Tray {
     fn apply(&self, v: &View) {
         let state = v.state();
         if let Err(e) = self.icon.set_icon(Some(icon(v.kind()))) {
-            eprintln!("ozen app: tray icon: {e}");
+            log::warn(format_args!("tray icon: {e}"));
         }
         if let Err(e) = self.icon.set_tooltip(Some(format!("Ozen: {state}"))) {
-            eprintln!("ozen app: tray tooltip: {e}");
+            log::warn(format_args!("tray tooltip: {e}"));
         }
         self.status.set_text(state);
         self.start

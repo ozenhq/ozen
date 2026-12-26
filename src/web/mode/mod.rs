@@ -2,7 +2,7 @@
 //! A thread decides every 2 s with the rules of src/bin/bar/auto.rs (included as `auto`), as the macOS app does, so a
 //! manual Pause or Stop sticks. The mode is the file `record-mode` in the data folder.
 use super::cli::{Out, ozen_run};
-use super::{Panel, Reply, refuse};
+use super::{Panel, Reply, log, refuse};
 use crate::auto::{self, Act, Facts, Memory};
 use crate::error;
 use serde_json::{Value, json};
@@ -152,7 +152,7 @@ fn check(
 fn print_crash(verb: &str, out: &Out) {
     let text = out.message();
     if !text.is_empty() {
-        eprintln!("ozen app: ozen {verb}: {text}");
+        log::error(format_args!("ozen {verb}: {text}"));
     }
 }
 
@@ -172,7 +172,7 @@ fn note(slot: &mut Option<error::App>, next: Option<error::App>) {
         .as_ref()
         .filter(|e| before.as_deref() != Some(e.to_string().as_str()))
     {
-        eprintln!("ozen app: {e}");
+        log::error(e);
     }
     *slot = next;
 }
@@ -186,7 +186,7 @@ pub fn set(body: &[u8], panel: &Panel) -> Reply {
         _ => return refuse(400, &error::App::BadMode),
     };
     if let Err(e) = save(mode) {
-        eprintln!("ozen app: {FILE}: {e}");
+        log::error(format_args!("{FILE}: {e}"));
         return refuse(500, &error::App::ModeFile);
     }
     {
