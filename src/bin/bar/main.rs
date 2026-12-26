@@ -9,6 +9,7 @@
 //! what it drew (every text run with its attributes, the footer, Review queue, timeline, windows) to FILE and quits:
 //! a render check (it matched the Swift app it replaced).
 mod alerts;
+#[path = "../../auto.rs"]
 mod auto;
 pub(crate) mod cli;
 #[path = "../../crdt.rs"]

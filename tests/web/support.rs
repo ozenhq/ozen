@@ -19,7 +19,17 @@ pub struct App {
 }
 
 impl App {
+    /// On a folder with no record mode yet, the mode is Meetings: Always would start a recording here, and a Windows
+    /// runner would record. A mode the test wrote itself is kept.
     pub fn start(dir: &Path) -> App {
+        if !dir.join("record-mode").exists() {
+            fs::write(dir.join("record-mode"), "meetings").expect("record mode");
+        }
+        App::spawn(dir)
+    }
+
+    /// `ozen app` as it starts with no record mode file of its own.
+    pub fn spawn(dir: &Path) -> App {
         let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_ozen"))
             .arg("app")
             .env("OZEN_DIR", dir)

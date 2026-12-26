@@ -145,6 +145,10 @@ pub enum App {
     BadId,
     /// A tag request that is not {"id", "name"} or {"ignore", "all"}.
     BadTag,
+    /// A record mode that is not "always" or "meetings".
+    BadMode,
+    /// The record mode file cannot be written: the mode stays as it was.
+    ModeFile,
     /// A name or a text over its limit (in characters), or with a control character.
     TooLong(&'static str, usize),
     /// "Ignore all" asked for a named speaker: only an unnamed speaker has that entry.
@@ -203,6 +207,10 @@ impl fmt::Display for App {
                 )
             }
             Self::BadTag => f.write_str("Ozen did not understand that tag request"),
+            Self::BadMode => f.write_str("Ozen did not understand that record mode: pick Always or Meetings"),
+            Self::ModeFile => f.write_str(
+                "Ozen could not save the record mode, so it did not change: check that the data folder is writable",
+            ),
             Self::TooLong(what, limit) => write!(
                 f,
                 "a {what} can have up to {limit} characters, with no line breaks or control characters"

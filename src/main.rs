@@ -5,6 +5,10 @@ mod app_bundle;
 #[path = "app_bundle_other.rs"]
 mod app_bundle;
 mod app_plist;
+// the panel never builds a Place (only the macOS app does), so its items are unused here
+#[cfg(not(target_os = "macos"))]
+#[allow(dead_code)]
+mod auto;
 mod clips;
 mod compare;
 mod crdt;

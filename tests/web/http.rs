@@ -1,6 +1,7 @@
 //! The panel server's HTTP checks: the token, Host and Origin, the state, and the model POST.
 use crate::support::{App, chosen, fixture, folder, send};
 use serde_json::Value;
+use std::fs;
 
 #[test]
 fn requests_without_or_with_a_wrong_token_get_401() {
@@ -16,7 +17,7 @@ fn requests_without_or_with_a_wrong_token_get_401() {
         "",
     );
     assert_eq!(wrong.status, 401);
-    for path in ["/api/start", "/api/pause", "/api/stop"] {
+    for path in ["/api/start", "/api/pause", "/api/stop", "/api/mode"] {
         assert_eq!(send(app.port, "POST", path, &[], "").status, 401, "{path}");
     }
 }
@@ -51,6 +52,14 @@ fn a_foreign_origin_or_host_gets_403_even_with_the_token() {
         "",
     );
     assert_eq!(foreign_host.status, 403);
+    let posted = send(
+        app.port,
+        "POST",
+        "/api/mode",
+        &[("Authorization", &auth), ("Origin", "http://evil.example")],
+        r#"{"mode":"meetings"}"#,
+    );
+    assert_eq!(posted.status, 403);
     // a name that resolves to loopback is still not the panel's address
     let alias = format!("localhost:{}", app.port);
     let rebound = send(app.port, "GET", "/", &[("Host", &alias)], "");
@@ -130,6 +139,57 @@ fn bad_model_requests_get_400_and_change_nothing() {
         assert_eq!(app.post("/api/model", body).status, 400, "{body}");
     }
     assert_eq!(chosen(dir.path()), "whisper");
+}
+
+#[test]
+fn a_record_mode_that_is_not_always_or_meetings_gets_400() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    for body in [
+        r#"{"mode":"sometimes"}"#,
+        r#"{"mode":"Always"}"#,
+        r#"{}"#,
+        "not json",
+    ] {
+        assert_eq!(app.post("/api/mode", body).status, 400, "{body}");
+    }
+    assert_eq!(app.state()["auto"]["mode"], "meetings", "nothing changed");
+}
+
+#[test]
+fn a_record_mode_is_saved_and_shown() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let r = app.post("/api/mode", r#"{"mode":"meetings"}"#);
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: Value = serde_json::from_str(&r.body).expect("JSON");
+    assert_eq!(v["ok"], true);
+    let saved = fs::read_to_string(dir.path().join("record-mode")).expect("the saved mode");
+    assert_eq!(saved, "meetings");
+    let auto = app.state()["auto"].clone();
+    assert_eq!(auto["mode"], "meetings");
+    assert!(auto.get("meeting").is_some() && auto.get("error").is_some());
+}
+
+// Always starts a recording at launch, so these run only where that cannot record: not on a Windows runner.
+#[test]
+#[cfg(not(windows))]
+fn the_default_record_mode_is_always() {
+    let dir = folder(&[]);
+    let app = App::spawn(dir.path());
+    assert_eq!(app.state()["auto"]["mode"], "always");
+}
+
+#[test]
+#[cfg(not(windows))]
+fn always_is_saved_and_shown() {
+    let dir = folder(&[]);
+    let app = App::start(dir.path());
+    let r = app.post("/api/mode", r#"{"mode":"always"}"#);
+    assert_eq!(r.status, 200, "{}", r.body);
+    let saved = fs::read_to_string(dir.path().join("record-mode")).expect("the saved mode");
+    assert_eq!(saved, "always");
+    assert_eq!(app.state()["auto"]["mode"], "always");
 }
 
 #[test]
