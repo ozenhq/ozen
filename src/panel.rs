@@ -10,7 +10,7 @@ use std::fs;
 
 type Row = Map<String, Value>;
 
-const LINES: &str = "lines.jsonl";
+pub(crate) const LINES: &str = "lines.jsonl";
 const TAGS: &str = "tags.json";
 const LABELS: &str = "labels.json";
 const STATS: &str = "stats.json";
