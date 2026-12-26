@@ -82,8 +82,10 @@ libc = "0.2"
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 tiny_http = "0.12"
 
-# Windows only: the tray icon and its Win32 message loop (src/web/tray.rs)
+# Windows only: the tray icon and its Win32 message loop (src/web/tray.rs), and WASAPI capture for the recorder
+# (src/bin/rec/windows/) and the meeting-app mic check (src/mic.rs).
 [target.'cfg(windows)'.dependencies]
+wasapi = "0.28"
 tray-icon = "0.25"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 

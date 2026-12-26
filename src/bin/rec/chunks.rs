@@ -213,6 +213,10 @@ impl Pace {
         }
         let n = expected - self.written - slack;
         self.written += n;
+        // A gap this long is sleep, not a quiet source: skip it rather than write it (hours would not fit a WAV).
+        if n > u64::from(rate) * 5 {
+            return 0;
+        }
         n as usize
     }
 
