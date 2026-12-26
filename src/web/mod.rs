@@ -1,17 +1,20 @@
 //! `ozen app` off macOS: a panel on 127.0.0.1 that only calls the ozen CLI. Windows adds a tray icon (tray.rs).
 //! The page holds no data; every `/api` call needs the token that the URL's fragment carries.
 use crate::{error, fixes, hearing, panel};
+use cli::{Out, ozen_run, read};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio, exit};
-use std::sync::Arc;
+use std::process::exit;
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod cli;
 mod fix;
+mod mode;
 mod tag;
 #[cfg(windows)]
 mod tray;
@@ -28,6 +31,8 @@ const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'un
 struct Panel {
     port: u16,
     token: String,
+    auto: Mutex<mode::State>, // the record mode's watcher (mode.rs)
+    wake: mpsc::Sender<()>,   // a mode change wakes the watcher
 }
 
 /// (status, Content-Type, body)
@@ -51,7 +56,15 @@ pub fn run() {
     let url = format!("http://127.0.0.1:{port}/#{token}");
     println!("{url}");
     let _ = io::stdout().flush();
-    let panel = Arc::new(Panel { port, token });
+    let (wake, woken) = mpsc::channel();
+    let panel = Arc::new(Panel {
+        port,
+        token,
+        auto: Mutex::new(mode::State::default()),
+        wake,
+    });
+    let watcher = panel.clone();
+    thread::spawn(move || mode::watch(&watcher.auto, &woken));
     let serving = thread::spawn(move || serve(server, &panel));
     #[cfg(windows)]
     {
@@ -126,17 +139,21 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
     }
     let method = req.method().clone();
     match (method, path) {
-        (Method::Get, "/api/state") => match state() {
+        (Method::Get, "/api/state") => match state(panel) {
             Ok(v) => (200, "application/json", v.to_string().into_bytes()),
             Err(e) => {
                 eprintln!("ozen app: {e}");
                 refuse(500, &error::App::Command("status".into()))
             }
         },
-        (Method::Post, "/api/start") => command(&["start"]),
-        (Method::Post, "/api/pause") => command(&["pause"]),
-        (Method::Post, "/api/stop") => command(&["stop"]),
-        (Method::Post, "/api/model") => model(req),
+        (Method::Post, "/api/start") => command(&["start"], panel),
+        (Method::Post, "/api/pause") => command(&["pause"], panel),
+        (Method::Post, "/api/stop") => command(&["stop"], panel),
+        (Method::Post, "/api/mode") => match read_body(req) {
+            Some(body) => mode::set(&body, panel),
+            None => refuse(400, &error::App::BadMode),
+        },
+        (Method::Post, "/api/model") => model(req, panel),
         (Method::Get, "/api/menu") => tag::menu(query),
         (Method::Get, "/api/clip") => tag::clip(query),
         (Method::Post, "/api/tag") => match read_body(req) {
@@ -186,7 +203,7 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// Everything the page shows, read from the CLI and the panel's own functions (the same ones `ozen transcript` uses).
-fn state() -> io::Result<Value> {
+fn state(panel: &Panel) -> io::Result<Value> {
     // two processes on every poll: run them side by side
     let (status, health) = thread::scope(|s| {
         let health = s.spawn(|| read(&["health"]));
@@ -201,17 +218,19 @@ fn state() -> io::Result<Value> {
             eprintln!("ozen app: {e}");
             error::App::Command("health".into()).to_string()
         });
-    let health: Vec<String> = health
+    let mut health: Vec<String> = health
         .lines()
         .filter(|l| !l.trim().is_empty())
         .map(String::from)
         .collect();
+    health.extend(mode::health(panel));
     Ok(json!({
         "status": status,
         "controls": panel::controls_json(&status, false),
         "health": health,
         "lines": lines(),
         "models": hearing::menu(Path::new("")),
+        "auto": mode::status(panel),
     }))
 }
 
@@ -234,19 +253,18 @@ fn lines() -> Value {
 }
 
 /// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's
-/// own message, or a plain one when it crashed.
-fn command(args: &[&str]) -> Reply {
+/// own message, or a plain one when it crashed. A success of start, pause or stop clears the record mode's kept error.
+fn command(args: &[&str], panel: &Panel) -> Reply {
     let failed = || error::App::Command(args[0].to_string()).to_string();
     let (ok, message) = match ozen_run(args) {
         Ok(out) => {
-            let message = out.message();
             if !out.ok {
-                eprintln!("ozen app: ozen {}: {message}", args[0]);
+                eprintln!("ozen app: ozen {}: {}", args[0], out.message());
             }
-            if !out.ok && (message.is_empty() || message.contains("panicked")) {
-                (false, failed())
-            } else {
-                (out.ok, message)
+            match (out.ok, out.reason()) {
+                (true, _) => (true, out.message()),
+                (false, Some(reason)) => (false, reason),
+                (false, None) => (false, failed()),
             }
         }
         Err(e) => {
@@ -254,6 +272,9 @@ fn command(args: &[&str]) -> Reply {
             (false, failed())
         }
     };
+    if ok && clears_kept_error(args) {
+        mode::clear_error(&panel.auto);
+    }
     (
         200,
         "application/json",
@@ -261,6 +282,11 @@ fn command(args: &[&str]) -> Reply {
             .to_string()
             .into_bytes(),
     )
+}
+
+/// Only a recording command says whether the kept automatic error still applies. `model` does not.
+fn clears_kept_error(args: &[&str]) -> bool {
+    matches!(args.first(), Some(&("start" | "pause" | "stop")))
 }
 
 /// The request body, or None when it is over BODY_LIMIT or cannot be read.
@@ -274,12 +300,12 @@ fn read_body(req: &mut Request) -> Option<Vec<u8>> {
 }
 
 /// `POST /api/model` with {"id": ...} or {"url": ..., "name": ...}. Anything else is refused before the CLI runs.
-fn model(req: &mut Request) -> Reply {
+fn model(req: &mut Request, panel: &Panel) -> Reply {
     let Some(body) = read_body(req) else {
         return refuse(400, &error::App::BadModel);
     };
     match model_args(&body) {
-        Ok(args) => command(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+        Ok(args) => command(&args.iter().map(String::as_str).collect::<Vec<_>>(), panel),
         Err(why) => refuse(400, &why),
     }
 }
@@ -306,60 +332,6 @@ fn model_args(body: &[u8]) -> Result<Vec<String>, error::App> {
     Ok(args)
 }
 
-/// The output of one `ozen` command. Both streams go to temp files: a detached child (`ozen start`) would
-/// hold a pipe open on Windows.
-struct Out {
-    ok: bool,
-    out: String,
-    err: String,
-}
-
-impl Out {
-    /// The CLI's warning or error (stderr). A failed command with no stderr says what it printed.
-    fn message(&self) -> String {
-        let text = if !self.ok && self.err.trim().is_empty() {
-            &self.out
-        } else {
-            &self.err
-        };
-        text.trim().to_string()
-    }
-}
-
-/// Runs this binary with fixed arguments. No shell, stdin closed.
-fn ozen_run(args: &[&str]) -> io::Result<Out> {
-    let mut out = tempfile::tempfile()?;
-    let mut err = tempfile::tempfile()?;
-    let status = Command::new(std::env::current_exe()?)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(out.try_clone()?)
-        .stderr(err.try_clone()?)
-        .status()?;
-    Ok(Out {
-        ok: status.success(),
-        out: read_back(&mut out)?,
-        err: read_back(&mut err)?,
-    })
-}
-
-/// The trimmed stdout of a command that must succeed; its stderr is the error.
-fn read(args: &[&str]) -> io::Result<String> {
-    let out = ozen_run(args)?;
-    if out.ok {
-        Ok(out.out.trim().to_string())
-    } else {
-        Err(io::Error::other(out.message()))
-    }
-}
-
-fn read_back(f: &mut File) -> io::Result<String> {
-    f.seek(SeekFrom::Start(0))?;
-    let mut s = String::new();
-    f.read_to_string(&mut s)?;
-    Ok(s)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,6 +341,16 @@ mod tests {
         assert!(same("abc", "abc"));
         assert!(!same("abc", "abd"));
         assert!(!same("abc", "ab"));
+    }
+
+    #[test]
+    fn only_start_pause_and_stop_clear_the_kept_error() {
+        for verb in ["start", "pause", "stop"] {
+            assert!(clears_kept_error(&[verb]), "{verb}");
+        }
+        assert!(!clears_kept_error(&["model", "fast"]));
+        assert!(!clears_kept_error(&["model", "https://h/v1"]));
+        assert!(!clears_kept_error(&[]));
     }
 
     #[test]
