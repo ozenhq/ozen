@@ -17,7 +17,8 @@ mod tests;
 
 const FILE: &str = "record-mode";
 const EVERY: Duration = Duration::from_secs(2);
-const WARNING: &str = "Meetings mode records only on Windows: nothing starts by itself here. Pick Always, or press Start.";
+const WARNING: &str =
+    "Meetings mode: recording works only on Windows, so nothing records on this platform.";
 
 /// What the watcher keeps. `check`: the last mode, status or mic check that failed (replaced on every tick, cleared when
 /// they work). `failed`: the last automatic start or stop that failed (kept until the next good command or mode change).

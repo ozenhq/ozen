@@ -253,7 +253,7 @@ fn lines() -> Value {
 }
 
 /// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's
-/// own message, or a plain one when it crashed. A success clears the record mode's kept automatic error.
+/// own message, or a plain one when it crashed. A success of start, pause or stop clears the record mode's kept error.
 fn command(args: &[&str], panel: &Panel) -> Reply {
     let failed = || error::App::Command(args[0].to_string()).to_string();
     let (ok, message) = match ozen_run(args) {
@@ -272,7 +272,7 @@ fn command(args: &[&str], panel: &Panel) -> Reply {
             (false, failed())
         }
     };
-    if ok {
+    if ok && clears_kept_error(args) {
         mode::clear_error(&panel.auto);
     }
     (
@@ -282,6 +282,11 @@ fn command(args: &[&str], panel: &Panel) -> Reply {
             .to_string()
             .into_bytes(),
     )
+}
+
+/// Only a recording command says whether the kept automatic error still applies. `model` does not.
+fn clears_kept_error(args: &[&str]) -> bool {
+    matches!(args.first(), Some(&("start" | "pause" | "stop")))
 }
 
 /// The request body, or None when it is over BODY_LIMIT or cannot be read.
@@ -336,6 +341,16 @@ mod tests {
         assert!(same("abc", "abc"));
         assert!(!same("abc", "abd"));
         assert!(!same("abc", "ab"));
+    }
+
+    #[test]
+    fn only_start_pause_and_stop_clear_the_kept_error() {
+        for verb in ["start", "pause", "stop"] {
+            assert!(clears_kept_error(&[verb]), "{verb}");
+        }
+        assert!(!clears_kept_error(&["model", "fast"]));
+        assert!(!clears_kept_error(&["model", "https://h/v1"]));
+        assert!(!clears_kept_error(&[]));
     }
 
     #[test]

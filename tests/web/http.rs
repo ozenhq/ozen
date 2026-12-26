@@ -200,7 +200,8 @@ fn an_unreadable_record_mode_file_gives_null_and_says_why() {
 fn meetings_mode_warns_that_it_only_records_on_windows() {
     let dir = folder(&[]);
     let app = App::start(dir.path());
-    let warning = "Meetings mode records only on Windows: nothing starts by itself here. Pick Always, or press Start.";
+    let warning =
+        "Meetings mode: recording works only on Windows, so nothing records on this platform.";
     let health = app.state()["health"].clone();
     assert!(
         health
