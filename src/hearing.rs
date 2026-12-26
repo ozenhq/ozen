@@ -106,7 +106,10 @@ pub fn choose(dir: &Path, id: Option<&str>, name: Option<&str>) -> Result<Model,
         return Err(crate::error::BadServer::NameWithoutUrl.into());
     } else {
         Model::from_id(id).ok_or_else(|| {
-            format!("no model {id}: choose whisper, fast, mine, server or a server URL")
+            format!(
+                "no model {}: choose whisper, fast, mine, server or a server URL",
+                crate::server::redact(id)
+            )
         })?
     };
     if !model.available(dir) {

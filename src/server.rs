@@ -35,16 +35,28 @@ pub fn key() -> Option<String> {
         .filter(|k| !k.is_empty())
 }
 
+/// Drops the user info (up to the last `@`), so a password never reaches an error text.
+pub(crate) fn redact(url: &str) -> String {
+    let Some(at) = url.rfind('@') else {
+        return url.to_string();
+    };
+    let rest = &url[at + 1..];
+    match url.find("://") {
+        Some(i) if !url[..i].contains([':', '@']) => format!("{}{rest}", &url[..i + 3]),
+        _ => rest.to_string(),
+    }
+}
+
 impl Server {
     /// Checks a server URL (http or https, no user name or password) and an optional one-word model name.
     pub fn new(url: &str, name: Option<&str>) -> Result<Server, BadServer> {
         if url.contains(char::is_whitespace) {
-            return Err(BadServer::Space(url.into()));
+            return Err(BadServer::Space(redact(url)));
         }
         let parsed =
-            Url::parse(url.trim_end_matches('/')).map_err(|e| BadServer::NotUrl(url.into(), e))?;
+            Url::parse(url.trim_end_matches('/')).map_err(|e| BadServer::NotUrl(redact(url), e))?;
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(BadServer::Scheme(url.into()));
+            return Err(BadServer::Scheme(redact(url)));
         }
         if !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(BadServer::UserInfo);
