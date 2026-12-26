@@ -148,6 +148,8 @@ fn a_corrupt_fixes_json_shows_the_error_inside_the_dialog() {
         eval(&tab, "document.getElementById('fix-face').hidden"),
         false
     );
+    set_width(&tab, 360);
+    screenshot(&tab, "fix-error-360.png");
     assert_eq!(
         fs::read_to_string(dir.path().join("fixes.json")).expect("fixes.json"),
         "not json"

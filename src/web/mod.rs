@@ -36,6 +36,7 @@ type Reply = (u16, &'static str, Vec<u8>);
 fn page() -> String {
     PAGE.replace("/*TAG_JS*/", TAG_JS)
         .replace("/*FIX_JS*/", FIX_JS)
+        .replace("FIX_TEXT_LIMIT", &fix::TEXT_LIMIT.to_string())
 }
 
 /// Serves the panel until the process ends (Ctrl+C, or Quit in the tray on Windows).

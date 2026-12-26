@@ -1,6 +1,6 @@
 //! Fixing a line's text from the panel (`POST /api/fix`), the same as `ozen fix ID TEXT`. Empty text removes the fix.
 //! The reply is like every refusal: a status and plain text, empty on success.
-use super::tag::sound;
+use super::tag::{known, sound};
 use super::{Out, Reply, refuse, voiced};
 use crate::{error, panel};
 use serde::Deserialize;
@@ -8,7 +8,7 @@ use std::io;
 use std::sync::{Mutex, PoisonError};
 
 const FIXES: &str = "fixes.json";
-const TEXT_LIMIT: usize = 1000; // characters
+pub(super) const TEXT_LIMIT: usize = 1000; // characters
 /// One fix at a time: the CLI reads fixes.json whole, then writes it whole.
 static WRITE: Mutex<()> = Mutex::new(());
 
@@ -44,7 +44,7 @@ pub fn fix(body: &[u8], run: impl Fn(&[&str]) -> io::Result<Out>) -> Reply {
 /// The line id and the trimmed text to write. Empty text clears the fix.
 fn plan(request: &Request) -> Result<(&str, &str), error::App> {
     let id = request.id.as_str();
-    if !voiced().contains(id) {
+    if !known(id) || !voiced().contains(id) {
         return Err(error::App::BadId);
     }
     let text = request.text.trim();

@@ -190,4 +190,8 @@ fn the_page_has_the_fix_dialog_and_no_script_marker() {
         !r.body.contains("/*FIX_JS*/"),
         "the script marker is replaced"
     );
+    assert!(
+        r.body.contains("maxlength=\"1000\""),
+        "the server's text limit"
+    );
 }
