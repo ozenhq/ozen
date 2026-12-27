@@ -4,21 +4,29 @@ name: Windows audio e2e
 on:
   push:
     branches: [test/windows-audio-e2e]
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        default: latest
+        description: "Release to test: latest, or a tag such as v0.5.1"
+      model:
+        type: choice
+        options: [fast, whisper, default]
+        default: fast
+        description: "default = write no model choice, as on a new install"
 permissions:
   contents: read
 jobs:
   audio:
     runs-on: windows-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        model: [fast, whisper]
-    name: audio (${{ matrix.model }})
+    name: audio (${{ inputs.model || 'fast' }}, ${{ inputs.version || 'latest' }})
     env:
       PYTHONUTF8: "1"
       PYTHONUNBUFFERED: "1"
-      MODEL: ${{ matrix.model }}
+      MODEL: ${{ inputs.model || 'fast' }}
+      VERSION: ${{ inputs.version || 'latest' }}
     steps:
       - name: Download pinned files
         shell: pwsh
@@ -92,10 +100,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest https://pub-c924dc0ced674b94a6c670ac43ee914b.r2.dev/ozen-latest-windows-x64.zip -OutFile "$env:RUNNER_TEMP\ozen.zip"
+          Invoke-WebRequest "https://pub-c924dc0ced674b94a6c670ac43ee914b.r2.dev/ozen-$($env:VERSION)-windows-x64.zip" -OutFile "$env:RUNNER_TEMP\ozen.zip"
           (Get-FileHash "$env:RUNNER_TEMP\ozen.zip").Hash
           Expand-Archive -Force "$env:RUNNER_TEMP\ozen.zip" -DestinationPath $HOME
           Write-Host "ozen $(Get-Content $HOME\ozen\.version)"
+          $shown = (Get-Content $HOME\ozen\.version -Raw).Trim().TrimStart('v')
+          if ($env:VERSION -ne 'latest' -and $shown -ne $env:VERSION.TrimStart('v')) { throw "wanted $env:VERSION, got $shown" }
           winget install Gyan.FFmpeg --accept-source-agreements --accept-package-agreements --disable-interactivity
           Write-Host "winget exit $LASTEXITCODE"
           # what a new terminal would have on its PATH
@@ -178,12 +188,23 @@ jobs:
 
           WASAPI = sd.WasapiSettings(auto_convert=True)
 
-          def speak_in_room(name):
+          def record_while_playing(data, out, extra_settings=None):
+              """Plays data to output device `out`; returns the RMS that CABLE Output records meanwhile."""
+              got = []
+              with sd.InputStream(samplerate=48000, channels=1, device=device("input", "CABLE Output"), extra_settings=WASAPI, callback=lambda d, *_: got.append(d.copy())):
+                  sd.play(data, 48000, device=out, extra_settings=extra_settings, blocking=True)
+              return float(np.sqrt(np.mean(np.concatenate(got) ** 2)))
+
+          def speak_in_room(name, bypass=False):
               """Plays into the cable: the far end is the default microphone. Returns start, end."""
               x = load(name)
               a = time.time()
               say(f"room: playing {name}.wav, {len(x) / 48000:.1f}s")
-              sd.play(np.column_stack([x, x]), 48000, device=device("output", "CABLE Input"), extra_settings=WASAPI, blocking=True)
+              if bypass:
+                  i, channels, extra = BYPASS
+                  sd.play(np.repeat((x * 32767).astype(np.int16)[:, None], channels, axis=1), 48000, device=i, extra_settings=extra, blocking=True)
+              else:
+                  sd.play(np.column_stack([x, x]), 48000, device=device("output", "CABLE Input"), extra_settings=WASAPI, blocking=True)
               return a, time.time()
 
           def play_on_computer(name):
@@ -243,19 +264,49 @@ jobs:
           print(sd.query_devices())
 
           print("::group::self test: is the cable a working microphone, without ozen?")
-          got = []
-          with sd.InputStream(samplerate=48000, channels=1, device=device("input", "CABLE Output"), extra_settings=WASAPI, callback=lambda d, *_: got.append(d.copy())):
-              x = load("local")[: 48000 * 4]
-              sd.play(np.column_stack([x, x]), 48000, device=device("output", "CABLE Input"), extra_settings=WASAPI, blocking=True)
-          rms = float(np.sqrt(np.mean(np.concatenate(got) ** 2)))
+          x = load("local")[: 48000 * 4]
+          rms = record_while_playing(np.column_stack([x, x]), device("output", "CABLE Input"), WASAPI)
           say(f"self test: recorded RMS {rms:.4f} (played {float(np.sqrt(np.mean(x ** 2))):.4f})")
           print("::endgroup::")
           if rms < 0.005:
               raise SystemExit("the virtual microphone is silent: the runner, not ozen")
 
+          # Why the bypass: ozen's `local` track records every process except Chrome, so a reply played by
+          # this script looks like PC audio. A person's voice does not come from a process. Kernel streaming
+          # or exclusive WASAPI reaches the cable without the Windows audio engine.
+          print("::group::bypass probe: a path to the cable that skips the Windows audio engine")
+          tries = []
+          for i, d in enumerate(sd.query_devices()):
+              if "WDM-KS" in sd.query_hostapis(d["hostapi"])["name"] and "VB-Audio Point" in d["name"] and d["max_output_channels"] > 0:
+                  tries += [(i, d["max_output_channels"], None), (i, 2, None)]
+          for name in ("CABLE Input", "CABLE In 16ch"):
+              try:
+                  tries.append((device("output", name), 2, sd.WasapiSettings(exclusive=True)))
+              except BaseException as e:
+                  say(f"bypass: no output {name}: {e}")
+          data16 = (load("local")[: 48000 * 4] * 32767).astype(np.int16)
+          BYPASS = None
+          for i, channels, extra in tries:
+              info = sd.query_devices(i)
+              label = f"device {i} {info['name']!r} ({sd.query_hostapis(info['hostapi'])['name']}), {channels} ch"
+              try:
+                  rms = record_while_playing(np.repeat(data16[:, None], channels, axis=1), i, extra)
+              except Exception as e:
+                  say(f"bypass: {label}: {type(e).__name__}: {e}")
+                  continue
+              say(f"bypass: {label}: recorded RMS {rms:.4f}")
+              if rms >= 0.005:
+                  BYPASS = (i, channels, extra)
+                  break
+          say("bypass:", BYPASS or "none works on this runner")
+          print("::endgroup::")
+
           for name in ("msedge.exe", "chrome.exe"):
               subprocess.run(["taskkill", "/F", "/T", "/IM", name], capture_output=True)
-          ozen("model", MODEL)
+          if MODEL != "default":
+              ozen("model", MODEL)
+          else:
+              check("(a) a new install has no model choice yet", not os.path.exists(os.path.join(ROOT, ".model")))
 
           # ---- (a) the microphone path, and `start` ----
           print("::group::(a) microphone")
@@ -263,6 +314,9 @@ jobs:
           state("after start;")
           loaded = wait_until("speech model loaded", lambda: "transcribing " in read("start.log"), 900)
           check("speech model loads", loaded)
+          used = re.findall(r"speech model: (\S+)", read("start.log"))
+          say("speech model in use:", used)
+          check("(a) the expected speech model is in use", used[-1:] == ["fast" if MODEL == "default" else MODEL])
           a, b = speak_in_room("room")
           time.sleep(3)
           play_on_computer("local")
@@ -339,7 +393,11 @@ jobs:
           say("ozen sees the meeting app:", ozen("mic"))
           check("Chrome played the call", wait_until("call played", lambda: "ended" in seen, 120))
           time.sleep(3)
-          a, b = speak_in_room("reply")
+          # The reply must pass the audio engine's bypass (see the probe), or ozen hears it as PC audio.
+          if BYPASS:
+              a, b = speak_in_room("reply", bypass=True)
+          else:
+              b = time.time()
           time.sleep(3)
           play_on_computer("local")
           time.sleep(3)
@@ -359,7 +417,10 @@ jobs:
           print("----- transcript after (b) -----")
           print(second)
           check("(b) the call is in (call) lines", heard(second, "call", ["volcano", "coast", "orchestra", "trumpet", "airport", "elephant", "birthday", "strawberries", "festival", "library"]) >= 6)
-          check("(b) the reply is in (room) lines", heard(second, "room", ["kangaroo", "telescope", "desert", "winter", "astronomers", "dinner"]) >= 3)
+          if BYPASS:
+              check("(b) the reply is in (room) lines", heard(second, "room", ["kangaroo", "telescope", "desert", "winter", "astronomers", "dinner"]) >= 3)
+          else:
+              check("(b) the reply is in (room) lines: no path past the audio engine on this runner, NOT TESTED", False)
           check("(b) other computer audio is not transcribed", "crocodile" not in second.lower() and "bicycle" not in second.lower())
           check("(b) the call is not also in (room) lines", heard(second, "room", ["volcano", "orchestra", "trumpet", "elephant"]) == 0)
 
@@ -406,7 +467,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ozen-${{ matrix.model }}
+          name: ozen-${{ env.MODEL }}
           retention-days: 14
           include-hidden-files: true
           path: |
