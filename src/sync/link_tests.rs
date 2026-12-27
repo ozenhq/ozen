@@ -49,6 +49,8 @@ pub(super) fn mac(url: &str, dir: &Path, key: &Key) -> Link {
 }
 
 pub(super) fn wait_for(limit: Duration, what: &str, mut ok: impl FnMut() -> bool) {
+    // A loaded Mac runs these links many times slower (#245). The limit only catches a stuck link.
+    let limit = limit * 6;
     let started = Instant::now();
     while !ok() {
         assert!(started.elapsed() < limit, "timed out: {what}");
