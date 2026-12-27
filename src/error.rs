@@ -84,49 +84,11 @@ impl fmt::Display for PathNotExtended<'_> {
 
 impl std::error::Error for PathNotExtended<'_> {}
 
-/// Why a speech server the user set can't be used.
-#[derive(Debug, PartialEq)]
-pub enum BadServer {
-    Space(String),
-    NotUrl(String, url::ParseError),
-    Scheme(String),
-    UserInfo,
-    Query,
-    ModelName,
-    NameWithoutUrl,
-    NoneSaved,
-    SavedShape,
-    KeyOverHttp,
-}
-
-impl fmt::Display for BadServer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Space(url) => write!(f, "the server URL {url} has a space in it"),
-            Self::NotUrl(url, e) => write!(f, "{url} is not a URL: {e}"),
-            Self::Scheme(url) => write!(f, "{url} must start with http:// or https://"),
-            Self::UserInfo => f.write_str(
-                "the server URL must not hold a user name or password; the key goes in OZEN_STT_KEY",
-            ),
-            Self::Query => f.write_str("the server URL must not hold a `?` or `#` part"),
-            Self::ModelName => f.write_str("the model name must be one word"),
-            Self::NameWithoutUrl => f.write_str("a model name goes with a server URL"),
-            Self::NoneSaved => f.write_str("no server saved: run ozen model <url> [name] first"),
-            Self::SavedShape => f.write_str("the saved server must be `<url> [name]`"),
-            Self::KeyOverHttp => f.write_str(
-                "OZEN_STT_KEY is not sent over plain http:// to another machine; use https://",
-            ),
-        }
-    }
-}
-
-impl std::error::Error for BadServer {}
-
-impl From<BadServer> for String {
-    fn from(e: BadServer) -> String {
-        e.to_string()
-    }
-}
+// A file of its own, for the line limit.
+#[path = "error/bad_server.rs"]
+mod bad_server;
+#[allow(unused_imports)] // the stubs that include this module use only `Unsupported`
+pub(crate) use bad_server::{BadServer, redact};
 
 /// What `ozen app` says when something fails: to the terminal, the panel (as the reply body) and the tray.
 #[cfg(not(target_os = "macos"))]
@@ -136,6 +98,12 @@ pub enum App {
     Running,
     Lock(std::io::Error),
     Listen(std::io::Error),
+    AddressNotShown(std::io::Error),
+    /// (the status code, the cause)
+    ReplyNotSent(u16, std::io::Error),
+    /// ShellExecuteW's code. Never the URL: it holds the token.
+    #[cfg(windows)]
+    NoBrowser(usize),
     Forbidden,
     Unauthorized,
     NotFound,
@@ -204,6 +172,16 @@ impl fmt::Display for App {
                 f,
                 "ozen app could not start: it cannot listen on 127.0.0.1: {e}. Check your firewall"
             ),
+            Self::AddressNotShown(e) if cfg!(windows) => {
+                write!(f, "the panel address was not written ({e}): open it from the tray icon")
+            }
+            Self::AddressNotShown(e) => write!(
+                f,
+                "ozen app stopped: its address was not written ({e}). Run it again with its output open"
+            ),
+            Self::ReplyNotSent(code, e) => write!(f, "the reply with status {code} was not sent: {e}"),
+            #[cfg(windows)]
+            Self::NoBrowser(code) => write!(f, "could not open the browser (code {code})"),
             Self::Forbidden => {
                 f.write_str("Ozen refused this address: open the exact URL that `ozen app` printed")
             }

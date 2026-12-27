@@ -1,5 +1,5 @@
 //! `ozen merge DIR`: what a sync will do, by hand. src/crdt.rs has the merge rules and the list of what's synced.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use crate::crdt::parse_jsonl; // merge_stall_tests.rs reads lines.jsonl with it
 use crate::crdt::{
     Row, lenient, log_once, merge_maps, merge_rows, rows_of, try_read_json, try_read_rows,

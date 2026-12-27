@@ -40,9 +40,11 @@ details { margin-top: .75rem; }
 summary { cursor: pointer; }
 #lines { list-style: none; margin: 0; padding: 0; }
 #lines .day { font-weight: 700; color: var(--muted); margin: 1rem 0 .25rem; }
-#lines li.line { border-bottom: 1px solid var(--line); padding: .45rem 0; }
+#lines li.line { border-bottom: 1px solid var(--line); padding: .45rem 0; scroll-margin-top: 55vh; } /* clear of the sticky #top */
 #lines .meta { font-size: .9rem; color: var(--muted); }
 #lines .meta .speaker { margin-left: .5rem; font-weight: 600; border-color: var(--line); }
+#review { margin-bottom: .75rem; }
+#lines .meta .speaker.unsure { color: var(--warn); border-color: var(--warn); }
 #lines p { margin: .15rem 0 0; }
 #lines button.text { display: block; width: 100%; min-height: 44px; padding: .3rem 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: start; text-decoration: underline dotted var(--line); text-underline-offset: .2em; }
 #lines .ignored { color: var(--muted); }
@@ -76,6 +78,7 @@ dialog h2 { margin-top: 0; }
     <button id="pause" type="button" disabled>Pause</button>
     <button id="stop" type="button" disabled>Stop</button>
   </div>
+  <button id="review" type="button" disabled>Review</button>
   <fieldset id="mode-set">
     <legend>Record</legend>
     <div class="modes">
@@ -170,10 +173,15 @@ dialog h2 { margin-top: 0; }
     return fetch(path, opt);
   };
 
-  const UNANSWERED = 'Ozen is not answering';
+  const UNANSWERED = 'Ozen is not answering', UNREADABLE = 'Ozen sent an answer that this page cannot read. Check the state shown, then try again.';
 
-  const say = (text, failed) => {
-    $('message').textContent = text ? (failed ? 'Not done: ' : '') + text : '';
+  // A POST reply as {ok, message}. `unread`: a 2xx reply that is not JSON; a refused reply keeps the server's text.
+  const readReply = (r, text) => {
+    try { return JSON.parse(text); } catch { return { ok: false, unread: r.ok, message: r.ok ? UNREADABLE : text }; }
+  };
+
+  const say = (text, failed, plain) => {
+    $('message').textContent = text ? (failed && !plain ? 'Not done: ' : '') + text : '';
     if (!text || !failed) return;
     const face = document.createElement('span'); // decoration: not read aloud
     face.setAttribute('aria-hidden', 'true');
@@ -214,9 +222,9 @@ dialog h2 { margin-top: 0; }
     time.textContent = line.time;
     const who = document.createElement('button');
     who.type = 'button';
-    who.className = 'speaker';
+    who.className = line.unsure ? 'speaker unsure' : 'speaker';
     who.textContent = line.speaker + (line.mark ? ' ' + line.mark : '') + (line.ignored ? ' (ignored)' : '');
-    who.setAttribute('aria-label', who.textContent + ', change who said this line');
+    who.setAttribute('aria-label', who.textContent + (line.unsure ? ', unsure' : '') + ', change who said this line');
     meta.append(time, who);
     const text = document.createElement('p');
     text.dir = line.rtl ? 'rtl' : 'ltr';
@@ -292,6 +300,8 @@ dialog h2 { margin-top: 0; }
       return li;
     }));
     $('warning-list').dataset.key = health;
+    review = s.review;
+    reviewButton();
     const key = JSON.stringify(s.models);
     if (key !== models) {
       models = key;
@@ -319,7 +329,7 @@ dialog h2 { margin-top: 0; }
     $('error').hidden = false;
     $('status').setAttribute('aria-busy', 'false');
     word('No connection');
-    for (const k of ['start', 'pause', 'stop']) $(k).disabled = true;
+    for (const k of ['start', 'pause', 'stop', 'review']) $(k).disabled = true;
     $('model').disabled = true;
     $('use-model').disabled = true;
     $('mode-set').disabled = true;
@@ -348,12 +358,11 @@ dialog h2 { margin-top: 0; }
     try {
       const r = await api(path, 'POST', body);
       const text = await r.text();
-      let j;
-      try { j = JSON.parse(text); } catch { j = { ok: false, message: text }; }
+      const j = readReply(r, text);
       const ok = r.ok && j.ok === true;
-      if (!ok) console.error('POST ' + path, r.status, j.message);
+      if (!ok) console.error('POST ' + path, r.status, text);
       const changed = name === 'model' || name === 'server' ? 'Speech model changed.' : '';
-      say(j.message || (ok ? changed : 'the command failed'), !ok);
+      say(j.message || (ok ? changed : 'the command failed'), !ok, j.unread);
     } catch (e) {
       console.error('POST ' + path, e);
       say(UNANSWERED, true);
