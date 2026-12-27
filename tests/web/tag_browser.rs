@@ -148,3 +148,103 @@ fn the_speaker_opens_a_dialog_that_tags_and_returns_focus() {
     let codes: Vec<Value> = serde_json::from_str(codes.as_str().expect("a string")).expect("JSON");
     assert!(codes.iter().all(|c| *c == 200), "failed request: {codes:?}");
 }
+
+/// Makes the page's next POST to `path` get `body` as plain text with `status`, from a fetch stub, not from the server.
+fn answer_next_post(tab: &Tab, path: &str, status: u16, body: &str) {
+    let expr = format!(
+        "(() => {{
+            if (!window.__real) {{
+                window.__real = window.fetch.bind(window);
+                window.__answers = {{}};
+                window.fetch = (url, opt) => {{
+                    const a = window.__answers[String(url)];
+                    if (!a || opt?.method !== 'POST') return window.__real(url, opt);
+                    delete window.__answers[String(url)];
+                    return Promise.resolve(new Response(a[1], {{ status: a[0], headers: {{ 'Content-Type': 'text/plain' }} }}));
+                }};
+            }}
+            window.__answers[{path}] = [{status}, {body}];
+        }})()",
+        path = serde_json::to_string(path).expect("a string"),
+        body = serde_json::to_string(body).expect("a string"),
+    );
+    eval(tab, &expr);
+}
+
+/// Clicks a record mode that is not checked: the page sends the change.
+fn click_other_mode(tab: &Tab) {
+    eval(
+        tab,
+        "[...document.querySelectorAll('input[name=mode]')].find(r => !r.checked).click()",
+    );
+}
+
+#[test]
+fn an_unreadable_2xx_reply_is_not_shown_as_server_text() {
+    let dir = fixture();
+    let app = App::start(dir.path());
+    let browser = browser();
+    let tab = browser.new_tab().expect("a tab");
+    tab.navigate_to(&app.url)
+        .expect("navigate")
+        .wait_until_navigated()
+        .expect("load");
+    wait_for(
+        &tab,
+        "400 transcript lines",
+        "document.querySelectorAll('#lines li.line').length === 400",
+    );
+    let unread = "Ozen sent an answer that this page cannot read.";
+
+    // A command answers 200 with text that is not JSON: the page's sentence, without "Not done:".
+    answer_next_post(&tab, "/api/mode", 200, "not json");
+    click_other_mode(&tab);
+    wait_for(
+        &tab,
+        "the page's sentence for an unreadable reply",
+        &format!("document.getElementById('message').textContent.startsWith('{unread}')"),
+    );
+    assert_eq!(
+        eval(
+            &tab,
+            "document.getElementById('message').textContent.includes('Not done')"
+        ),
+        false
+    );
+
+    // A command refused with plain text: the server's text, with "Not done:".
+    answer_next_post(&tab, "/api/mode", 409, "Ozen is busy.");
+    click_other_mode(&tab);
+    wait_for(
+        &tab,
+        "the server's text for a refused reply",
+        "document.getElementById('message').textContent.startsWith('Not done: Ozen is busy.')",
+    );
+
+    // A tag save answers 200 with text that is not JSON: the dialog stays open with the page's sentence.
+    open_dialog(&tab, "l499");
+    press(&tab, "New person");
+    wait_for(
+        &tab,
+        "the name field",
+        "!document.getElementById('tag-new').hidden && document.activeElement.id === 'tag-name'",
+    );
+    answer_next_post(&tab, "/api/tag", 200, "not json");
+    tab.type_str("Dana").expect("type");
+    tab.press_key("Enter").expect("submit");
+    wait_for(
+        &tab,
+        "the page's sentence in the dialog",
+        &format!("document.getElementById('tag-state').textContent.startsWith('{unread}')"),
+    );
+    assert_eq!(eval(&tab, "document.getElementById('tag').open"), true);
+
+    // A tag save refused with plain text: the server's text stays in the dialog.
+    answer_next_post(&tab, "/api/tag", 409, "Ozen is busy.");
+    eval(&tab, "document.getElementById('tag-new').requestSubmit()");
+    wait_for(
+        &tab,
+        "the server's text in the dialog",
+        "document.getElementById('tag-state').textContent === 'Ozen is busy.'",
+    );
+}
