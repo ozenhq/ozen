@@ -257,9 +257,10 @@ Meetings works on Windows only. The panel shows the meeting app in use. A failed
 Meetings warning on a system without Windows recording, show under Warnings. On Linux, Always fails at launch for the
 same reason, because recording does not run there. The Windows record mode is not yet tested on a real Windows machine.
 
-Only Windows records; on Linux, Start and Resume show a message. On a Windows older than 10 version 2004, or with a
-meeting app ozen doesn't know, ozen records the call from the default output device only, so set the call's speaker to
-that device. Not on Windows or Linux yet: the timeline and meetings. Linux has no installer or app menu entry either.
+Only Windows records; on Linux, Start and Resume show a message. On a Windows older than 10 version 2004, ozen records
+the call from the default output device, so set the call's speaker to that device. The audio of a call in an app ozen
+doesn't know (not in the Meetings list above) isn't written down, only your microphone is. Not on Windows or Linux yet:
+the timeline and meetings. Linux has no installer or app menu entry either.
 The tray and the browser opening are only compiled on Windows (in CI), not yet run on a real Windows machine.
 
 ## Sync
