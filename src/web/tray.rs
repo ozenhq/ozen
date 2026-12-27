@@ -256,8 +256,8 @@ impl Tray {
     }
 }
 
-/// Shows the tray icon and runs its loop until Quit. Err when the icon cannot be made: the caller keeps serving.
-pub fn run(url: &str) -> Result<(), NoTray> {
+/// Shows the tray icon and runs its loop until Quit. Err when the icon cannot be made. `shown` runs once the icon exists.
+pub fn run(url: &str, shown: &mut dyn FnMut()) -> Result<(), NoTray> {
     let status = MenuItem::with_id("status", "Stopped", false, None);
     let start = MenuItem::with_id("start", "Start", true, None);
     let pause = MenuItem::with_id("pause", "Pause", false, None);
@@ -279,6 +279,7 @@ pub fn run(url: &str) -> Result<(), NoTray> {
         .with_icon(icon(Kind::Idle))
         .build()
         .map_err(|e| NoTray(e.to_string()))?;
+    shown();
 
     let latest = Arc::new(Mutex::new(None));
     let poller = latest.clone();
