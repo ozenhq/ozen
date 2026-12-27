@@ -112,7 +112,7 @@
       if (r.ok && j.ok === true) { if (here(id)) dlg.close(); }
       else {
         console.error('POST /api/tag', r.status, text);
-        err = j.message || ERRORS.tag;
+        err = unread ? ERRORS.tagReply : j.message || ERRORS.tag;
       }
     } catch (e) {
       console.error('POST /api/tag', e);

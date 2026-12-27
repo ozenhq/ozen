@@ -10,6 +10,7 @@ const ERRORS = {
   reply: 'Ozen sent an answer that this page cannot read. Check the state shown, then try again.',
   command: 'The command failed with no reason: ' + NO_REASON + '.',
   tag: 'The tag did not change and no reason came: ' + NO_REASON + '.',
+  tagReply: 'Ozen sent an answer that this page cannot read. The tag may be saved: check the line in the transcript before you try again.',
   tagParse: 'Ozen sent an answer that this page cannot read. Close this box and open the line again. If it fails again, restart `ozen app` and open the new address.',
   tagRender: 'The page failed to show the choices. Close this box and open the line again. If it fails again, restart `ozen app` and open the new address.',
   fix: 'The text did not change and no reason came: ' + NO_REASON + '.',
@@ -18,7 +19,12 @@ const ERRORS = {
   nameEmpty: 'Type a name. To remove the tag, press Clear tag.',
   };
 
-  // A POST reply as {ok, message}. `unread`: a 2xx reply that is not JSON; a refused reply keeps the server's text.
+  // A POST reply as {ok, message}. `unread`: a 2xx reply that is not that object, such as text or `null`; a refused
+  // reply keeps the server's text.
   const readReply = (r, text) => {
-    try { return JSON.parse(text); } catch { return { ok: false, unread: r.ok, message: r.ok ? ERRORS.reply : text }; }
+    try {
+      const j = JSON.parse(text);
+      if (typeof j?.ok === 'boolean') return j;
+    } catch { /* not JSON: the line below answers */ }
+    return { ok: false, unread: r.ok, message: r.ok ? ERRORS.reply : text };
   };
