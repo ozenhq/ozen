@@ -214,6 +214,7 @@ irm https://ozenhq.com/install.ps1 | iex
 ```
 
 It installs ffmpeg with winget if it is missing, unpacks ozen to `$HOME\ozen`, and adds a Start menu entry.
+Don't run it if `$HOME\ozen` is your git checkout: it overwrites the files there.
 
 To upgrade, first quit `ozen app` (**Quit** in the tray icon, or Ctrl+C in its terminal), run
 `& "$HOME\ozen\target\release\ozen.exe" stop`, and wait until the same command with `status` says `stopped`: the last
@@ -227,7 +228,8 @@ Or by hand:
    ([release.yml](.github/workflows/release.yml) builds it for each `v*` tag on main). In PowerShell, unpack it into
    your home folder, so you have `$HOME\ozen`:
    `Expand-Archive -Force "$HOME\Downloads\ozen-latest-windows-x64.zip" -DestinationPath $HOME`.
-   To upgrade, stop ozen as above, then unpack the new zip. Unpacking replaces `vocab.txt`: copy it first if you edited it.
+   To upgrade, stop ozen as above. If you edited `vocab.txt`, copy it to another folder, because unpacking replaces it.
+   Then unpack the new zip.
 
 Then, for both ways:
 
@@ -260,9 +262,10 @@ same reason, because recording does not run there. The Windows record mode is no
 
 Only Windows records; on Linux, Start and Resume show a message. On a Windows older than 10 version 2004, ozen records
 the call from the default output device, so set the call's speaker to that device. The audio of a call in an app ozen
-doesn't know (not in the Meetings list above) isn't written down, only your microphone is. Not on Windows or Linux yet:
-the timeline and meetings. Linux has no installer or app menu entry either.
-The tray and the browser opening are only compiled on Windows (in CI), not yet run on a real Windows machine.
+doesn't know (not in the Meetings list above) isn't written down, only your microphone is. On that older Windows it is,
+while an app from the list is open. Not on Windows or Linux yet: the timeline and meetings. Linux has no
+installer or app menu entry either. The tray and the browser opening are only compiled on Windows (in CI),
+not yet run on a real Windows machine.
 
 ## Sync
 
