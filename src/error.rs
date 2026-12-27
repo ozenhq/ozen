@@ -95,6 +95,16 @@ mod data_file;
 #[allow(unused_imports)] // the stubs that include this module read no data files
 pub(crate) use data_file::{BadRead, BadRows, ReadAsEmpty, UnmergedRows, Unshown};
 
+/// Where the panel address can be used when it was not written: the tray icon, the browser, or nowhere.
+#[cfg(not(target_os = "macos"))]
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon or a browser
+#[derive(Debug)]
+pub enum Reach {
+    Tray,
+    Browser,
+    Nothing,
+}
+
 /// What `ozen app` says when something fails: to the terminal, the panel (as the reply body) and the tray.
 #[cfg(not(target_os = "macos"))]
 #[derive(Debug)]
@@ -103,7 +113,11 @@ pub enum App {
     Running,
     Lock(std::io::Error),
     Listen(std::io::Error),
-    AddressNotShown(std::io::Error),
+    /// The panel address was not written: (the cause, where the address can still be used).
+    AddressNotShown(std::io::Error, Reach),
+    /// The tray failed (its error), and the panel keeps serving.
+    #[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon
+    StillRuns(NoTray),
     /// (the status code, the cause)
     ReplyNotSent(u16, std::io::Error),
     /// ShellExecuteW's code. Never the URL: it holds the token.
@@ -178,13 +192,18 @@ impl fmt::Display for App {
                 f,
                 "ozen app could not start: it cannot listen on 127.0.0.1: {e}. Check your firewall"
             ),
-            Self::AddressNotShown(e) if cfg!(windows) => {
+            Self::AddressNotShown(e, Reach::Tray) => {
                 write!(f, "the panel address was not written ({e}): open it from the tray icon")
             }
-            Self::AddressNotShown(e) => write!(
+            Self::AddressNotShown(e, Reach::Browser) => write!(
+                f,
+                "the panel address was not written ({e}): use the browser page or the message box that shows the address"
+            ),
+            Self::AddressNotShown(e, Reach::Nothing) => write!(
                 f,
                 "ozen app stopped: its address was not written ({e}). Run it again with its output open"
             ),
+            Self::StillRuns(cause) => write!(f, "{cause}; the panel still runs"),
             Self::ReplyNotSent(code, e) => write!(f, "the reply with status {code} was not sent: {e}"),
             #[cfg(windows)]
             Self::NoBrowser(code) => write!(f, "could not open the browser (code {code})"),
@@ -262,18 +281,19 @@ impl fmt::Display for App {
 impl std::error::Error for App {}
 
 /// The Windows tray icon could not be made. The panel still runs at its URL.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon
 #[derive(Debug)]
 pub struct NoTray(pub String);
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 impl fmt::Display for NoTray {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "no tray icon, the panel still runs: {}", self.0)
+        write!(f, "no tray icon: {}", self.0)
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 impl std::error::Error for NoTray {}
 
 /// Pause or Stop could not write the file that asks the Windows recorder to stop.

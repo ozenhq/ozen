@@ -115,9 +115,15 @@ fn wide(s: &str) -> Vec<u16> {
 /// A failure the person must see: the tray has no other place for a message. `logged` goes to the log, not `text`.
 fn alert(text: &str, logged: impl Display) {
     log::error(logged);
-    let (text, title) = (wide(text), wide("Ozen"));
+    let (text, title) = (wide(&format!("{text} (◕‿◕)")), wide("Ozen"));
     // SAFETY: both strings are NUL terminated and live through the call
     unsafe { MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONWARNING) };
+}
+
+/// A failure that stops the panel: logged, shown in a box (the terminal may be closed), then exit 1.
+pub fn fatal(why: &error::App) -> ! {
+    alert(&why.to_string(), why);
+    std::process::exit(1)
 }
 
 /// Opens `url` in the default browser. ShellExecuteW starts it directly: no cmd.exe, no shell.
@@ -257,8 +263,8 @@ impl Tray {
     }
 }
 
-/// Shows the tray icon and runs its loop until Quit. Err when the icon cannot be made: the caller keeps serving.
-pub fn run(url: &str) -> Result<(), NoTray> {
+/// Shows the tray icon and runs its loop until Quit. Err when the icon cannot be made. `shown` runs once the icon exists.
+pub fn run(url: &str, shown: &mut dyn FnMut()) -> Result<(), NoTray> {
     let status = MenuItem::with_id("status", "Stopped", false, None);
     let start = MenuItem::with_id("start", "Start", true, None);
     let pause = MenuItem::with_id("pause", "Pause", false, None);
@@ -280,6 +286,7 @@ pub fn run(url: &str) -> Result<(), NoTray> {
         .with_icon(icon(Kind::Idle))
         .build()
         .map_err(|e| NoTray(e.to_string()))?;
+    shown();
 
     let latest = Arc::new(Mutex::new(None));
     let poller = latest.clone();

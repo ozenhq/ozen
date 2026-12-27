@@ -14,6 +14,8 @@ mod cli;
 mod fix;
 mod log;
 mod mode;
+#[cfg(any(windows, test))]
+mod reach;
 mod state;
 mod tag;
 #[cfg(windows)]
@@ -60,12 +62,12 @@ pub fn run() {
     let token = data_encoding::HEXLOWER.encode(&bytes);
     let url = format!("http://127.0.0.1:{port}/#{token}");
     // the URL holds the token: a failure is logged without it
-    if let Err(e) = writeln!(io::stdout(), "{url}").and_then(|()| io::stdout().flush()) {
-        let e = error::App::AddressNotShown(e);
-        if !cfg!(windows) {
-            stop(&e); // no address, no panel: the lock must not stay held
-        }
-        log::error(e);
+    let unshown = writeln!(io::stdout(), "{url}")
+        .and_then(|()| io::stdout().flush())
+        .err();
+    #[cfg(not(windows))]
+    if let Some(e) = unshown {
+        stop(&error::App::AddressNotShown(e, error::Reach::Nothing)); // no address, no panel: the lock must not stay held
     }
     let (wake, woken) = mpsc::channel();
     let panel = Arc::new(Panel {
@@ -75,23 +77,26 @@ pub fn run() {
         wake,
     });
     let watcher = panel.clone();
-    thread::spawn(move || mode::watch(&watcher.auto, &woken));
+    let watch = move || drop(thread::spawn(move || mode::watch(&watcher.auto, &woken)));
+    #[cfg(not(windows))]
+    watch();
     let serving = thread::spawn(move || serve(server, &panel));
     #[cfg(windows)]
     {
-        if std::env::var_os("OZEN_NO_BROWSER").is_none() {
-            tray::open(&url);
-        }
-        match tray::run(&url) {
-            Ok(()) => return, // Quit: the process ends with main
-            Err(e) => log::warn(e),
+        let open = std::env::var_os("OZEN_NO_BROWSER")
+            .is_none()
+            .then_some(|| tray::open(&url));
+        let end = reach::with_tray(unshown, open, watch, |s| tray::run(&url, s), log::error);
+        if reach::finish(end, |why| tray::fatal(why)) {
+            return; // Quit: the process ends with main
         }
     }
     let _ = serving.join();
 }
 
 fn stop(e: &error::App) -> ! {
-    eprintln!("{e}");
+    // eprintln would panic on a closed stderr, and there is nowhere else to say it
+    let _ = writeln!(io::stderr(), "{e}");
     exit(1)
 }
 
