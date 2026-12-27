@@ -207,19 +207,35 @@ background on the first start; until it's ready, people talking at once stay mer
 
 ## Install on Windows
 
+In PowerShell:
+
+```powershell
+irm https://ozenhq.com/install.ps1 | iex
+```
+
+It installs ffmpeg with winget if it is missing, unpacks ozen to `$HOME\ozen`, and adds a Start menu entry.
+
+To upgrade, first quit `ozen app` (**Quit** in the tray icon, or Ctrl+C in its terminal), run
+`& "$HOME\ozen\target\release\ozen.exe" stop`, and wait until the same command with `status` says `stopped`: the last
+words can take up to 2 minutes. Also close an AI assistant that uses ozen. Then run the install command again. It
+keeps your `vocab.txt`.
+
+Or by hand:
+
 1. Install ffmpeg: `winget install Gyan.FFmpeg`, then open a new terminal.
 2. Download [`ozen-latest-windows-x64.zip`](https://pub-c924dc0ced674b94a6c670ac43ee914b.r2.dev/ozen-latest-windows-x64.zip)
-   ([release.yml](.github/workflows/release.yml) builds it for each `v*` tag on main, from the first tag after v0.4.2;
-   until then, build from source with `cargo build --release`). In PowerShell, unpack it into
+   ([release.yml](.github/workflows/release.yml) builds it for each `v*` tag on main). In PowerShell, unpack it into
    your home folder, so you have `$HOME\ozen`:
    `Expand-Archive -Force "$HOME\Downloads\ozen-latest-windows-x64.zip" -DestinationPath $HOME`.
-   To upgrade, first quit `ozen app`, run `& "$HOME\ozen\target\release\ozen.exe" stop`, and wait until the same
-   command with `status` says `stopped`. Unpacking replaces `vocab.txt`: copy it first if you edited it.
-3. In PowerShell, run `cd $HOME\ozen\target\release`. The binaries are not signed: if Windows blocks one, press
+   To upgrade, stop ozen as above, then unpack the new zip. Unpacking replaces `vocab.txt`: copy it first if you edited it.
+
+Then, for both ways:
+
+1. In PowerShell, run `cd $HOME\ozen\target\release`. The binaries are not signed: if Windows blocks one, press
    **More info > Run anyway**.
-4. Choose the speech model: `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add the
+2. Choose the speech model: `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add the
    model's name after the URL if it needs one). Without this step ozen downloads Whisper and runs it here.
-5. `.\ozen.exe start` records and transcribes into `transcript.txt`; `.\ozen.exe stop` ends it. `.\ozen.exe app`
+3. `.\ozen.exe start` records and transcribes into `transcript.txt`; `.\ozen.exe stop` ends it. `.\ozen.exe app`
    opens the panel.
 
 This build has not been tried on real Windows audio hardware.
@@ -243,7 +259,7 @@ same reason, because recording does not run there. The Windows record mode is no
 
 Only Windows records; on Linux, Start and Resume show a message. On a Windows older than 10 version 2004, or with a
 meeting app ozen doesn't know, ozen records the call from the default output device only, so set the call's speaker to
-that device. Not on Windows or Linux yet: the timeline and meetings; an installer or Start menu entry.
+that device. Not on Windows or Linux yet: the timeline and meetings. Linux has no installer or app menu entry either.
 The tray and the browser opening are only compiled on Windows (in CI), not yet run on a real Windows machine.
 
 ## Sync
