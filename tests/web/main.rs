@@ -7,6 +7,7 @@ mod errors_browser;
 mod fix;
 mod http;
 mod mode_browser;
+mod review;
 mod support;
 mod tag;
 mod tag_browser;

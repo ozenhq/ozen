@@ -14,6 +14,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 mod cli;
 mod fix;
+mod log;
 mod mode;
 mod tag;
 #[cfg(windows)]
@@ -56,8 +57,14 @@ pub fn run() {
     getrandom::fill(&mut bytes).expect("the OS random generator");
     let token = data_encoding::HEXLOWER.encode(&bytes);
     let url = format!("http://127.0.0.1:{port}/#{token}");
-    println!("{url}");
-    let _ = io::stdout().flush();
+    // the URL holds the token: a failure is logged without it
+    if let Err(e) = writeln!(io::stdout(), "{url}").and_then(|()| io::stdout().flush()) {
+        let e = error::App::AddressNotShown(e);
+        if !cfg!(windows) {
+            stop(&e); // no address, no panel: the lock must not stay held
+        }
+        log::error(e);
+    }
     let (wake, woken) = mpsc::channel();
     let panel = Arc::new(Panel {
         port,
@@ -75,7 +82,7 @@ pub fn run() {
         }
         match tray::run(&url) {
             Ok(()) => return, // Quit: the process ends with main
-            Err(e) => eprintln!("{e}"),
+            Err(e) => log::warn(e),
         }
     }
     let _ = serving.join();
@@ -116,7 +123,9 @@ fn answer(mut req: Request, panel: &Panel) {
         .with_header(header("Content-Type", kind))
         .with_header(header("Content-Security-Policy", CSP))
         .with_header(header("Referrer-Policy", "no-referrer"));
-    let _ = req.respond(res);
+    if let Err(e) = req.respond(res) {
+        log::error(error::App::ReplyNotSent(code, e));
+    }
 }
 
 fn route(req: &mut Request, panel: &Panel) -> Reply {
@@ -144,7 +153,7 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
         (Method::Get, "/api/state") => match state(panel) {
             Ok(v) => (200, "application/json", v.to_string().into_bytes()),
             Err(e) => {
-                eprintln!("ozen app: {e}");
+                log::error(e);
                 refuse(500, &error::App::Command("status".into()))
             }
         },
@@ -217,7 +226,7 @@ fn state(panel: &Panel) -> io::Result<Value> {
         .map_err(|_| io::Error::other("the health check panicked"))
         .and_then(|h| h)
         .unwrap_or_else(|e| {
-            eprintln!("ozen app: {e}");
+            log::warn(e);
             error::App::Command("health".into()).to_string()
         });
     let mut health: Vec<String> = health
@@ -226,11 +235,13 @@ fn state(panel: &Panel) -> io::Result<Value> {
         .map(String::from)
         .collect();
     health.extend(mode::health(panel));
+    let (shown, review) = lines();
     Ok(json!({
         "status": status,
         "controls": panel::controls_json(&status, false),
         "health": health,
-        "lines": lines(),
+        "lines": shown,
+        "review": review,
         "models": hearing::menu(Path::new("")),
         "auto": mode::status(panel),
     }))
@@ -244,14 +255,24 @@ fn voiced() -> HashSet<String> {
         .collect()
 }
 
-/// The transcript's lines, each with `fixable`.
-fn lines() -> Value {
-    let mut lines = panel::transcript_json("")["lines"].take();
+/// The transcript's lines, each with `fixable`, and the ids Review asks about now (most uncertain first): the
+/// unsure lines whose `until` is not past yet. Both come from one `transcript_json` call.
+fn lines() -> (Value, Vec<String>) {
+    let mut t = panel::transcript_json("");
+    let mut lines = t["lines"].take();
     let voiced = voiced();
     for line in lines.as_array_mut().into_iter().flatten() {
         line["fixable"] = json!(line["id"].as_str().is_some_and(|id| voiced.contains(id)));
     }
-    lines
+    let now = chrono::Utc::now().timestamp() as f64;
+    let review = t["review"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|u| u["until"].as_f64().is_some_and(|until| until >= now))
+        .filter_map(|u| u["id"].as_str().map(String::from))
+        .collect();
+    (lines, review)
 }
 
 /// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's
@@ -261,7 +282,7 @@ fn command(args: &[&str], panel: &Panel) -> Reply {
     let (ok, message) = match ozen_run(args) {
         Ok(out) => {
             if !out.ok {
-                eprintln!("ozen app: ozen {}: {}", args[0], out.message());
+                log::error(format_args!("ozen {}: {}", args[0], out.message()));
             }
             match (out.ok, out.reason()) {
                 (true, _) => (true, out.message()),
@@ -270,7 +291,7 @@ fn command(args: &[&str], panel: &Panel) -> Reply {
             }
         }
         Err(e) => {
-            eprintln!("ozen app: ozen {}: {e}", args[0]);
+            log::error(format_args!("ozen {}: {e}", args[0]));
             (false, failed())
         }
     };
@@ -296,7 +317,7 @@ fn read_body(req: &mut Request) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     let read = req.as_reader().take(BODY_LIMIT + 1).read_to_end(&mut bytes);
     if let Err(e) = &read {
-        eprintln!("ozen app: request body: {e}");
+        log::error(format_args!("request body: {e}"));
     }
     (read.is_ok() && bytes.len() as u64 <= BODY_LIMIT).then_some(bytes)
 }
