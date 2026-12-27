@@ -105,11 +105,14 @@ server you set (see the speech model below) receives audio.
   be the same as Stop. **Low priority** in the same window runs the transcriber at macOS background priority
   (`ozen priority low`), so it gives way to your other apps' CPU, disk and GPU work; the transcript can lag behind.
 - **Choose the speech model.** **Model** in Advanced settings (or `ozen model whisper|fast|mine`) switches the live
-  transcriber in a few seconds, mid-recording too, and only the chosen model stays in memory. *Whisper* writes
-  punctuation. *Fast* ([EmbeddingGemma 2 ASR](https://huggingface.co/MaorB/embeddinggemma-2-asr-hebrew-english-streaming),
-  run on the GPU in Rust by `src/fast.rs`) hears Hebrew and English in one pass, but writes no punctuation or capital
-  letters. *My voice* is Fast with a text part tuned on your own recordings: put that file, or a link to it, at
-  `models/fast/mine.safetensors`. If a model doesn't load, the panel says why and the current one keeps working.
+  transcriber in a few seconds, mid-recording too, and only the chosen model stays in memory. Until you choose,
+  macOS uses *Whisper*; Windows and Linux use *Fast*, because ozen runs on the CPU there and Whisper is too slow to
+  keep up. *Whisper* writes punctuation. *Fast*
+  ([EmbeddingGemma 2 ASR](https://huggingface.co/MaorB/embeddinggemma-2-asr-hebrew-english-streaming),
+  run in Rust by `src/fast.rs`) hears Hebrew and English in one pass, but writes no punctuation or
+  capital letters and does not use your vocabulary as a hint. *My voice* is Fast with a text part tuned on your
+  own recordings: put that file, or a link to it, at `models/fast/mine.safetensors`. If a model doesn't load,
+  the panel says why and the current one keeps working.
   **Speech server** runs the transcription on another server: `ozen model <url> [name]` (`https://` or `http://`) with
   any server that has an OpenAI-compatible `/audio/transcriptions` API (whisper.cpp, faster-whisper, vLLM, a hosted
   API); `name` is its model. **Each clip's audio goes to that server.** Use one you trust. `ozen model server` switches
@@ -218,7 +221,7 @@ background on the first start; until it's ready, people talking at once stay mer
 3. In PowerShell, run `cd $HOME\ozen\target\release`. The binaries are not signed: if Windows blocks one, press
    **More info > Run anyway**.
 4. Choose the speech model: `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add the
-   model's name after the URL if it needs one). Without this step ozen downloads Whisper and runs it here.
+   model's name after the URL if it needs one). Without this step ozen downloads the Fast model and runs it here.
 5. `.\ozen.exe start` records and transcribes into `transcript.txt`; `.\ozen.exe stop` ends it. `.\ozen.exe app`
    opens the panel.
 

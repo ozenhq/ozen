@@ -1,15 +1,22 @@
 use super::*;
 
 #[test]
-fn whisper_until_you_choose() {
+fn the_default_until_you_choose() {
+    let default = if cfg!(target_os = "macos") {
+        Model::Whisper
+    } else {
+        Model::Fast
+    };
     let d = tempfile::tempdir().unwrap();
-    assert_eq!(choose(d.path(), None, None), Ok(Model::Whisper));
+    assert_eq!(choose(d.path(), None, None), Ok(default));
     std::fs::write(d.path().join(CHOICE), "something else").unwrap();
-    assert_eq!(choose(d.path(), None, None), Ok(Model::Whisper));
-    assert_eq!(choose(d.path(), Some("fast"), None), Ok(Model::Fast));
-    assert_eq!(choose(d.path(), None, None), Ok(Model::Fast));
-    assert!(choose(d.path(), Some("faster"), None).is_err());
-    assert_eq!(choose(d.path(), None, None), Ok(Model::Fast));
+    assert_eq!(choose(d.path(), None, None), Ok(default));
+    for (id, model) in [("whisper", Model::Whisper), ("fast", Model::Fast)] {
+        assert_eq!(choose(d.path(), Some(id), None), Ok(model));
+        assert_eq!(choose(d.path(), None, None), Ok(model));
+        assert!(choose(d.path(), Some("faster"), None).is_err());
+        assert_eq!(choose(d.path(), None, None), Ok(model));
+    }
 }
 
 #[test]
@@ -92,7 +99,7 @@ fn a_server_needs_a_saved_line_and_a_valid_url() {
     assert!(choose(d.path(), Some("ftp://stt.example.com"), None).is_err());
     assert!(choose(d.path(), Some("https://stt.example.com"), Some("a b")).is_err());
     assert!(choose(d.path(), Some("fast"), Some("large")).is_err());
-    assert_eq!(choose(d.path(), None, None), Ok(Model::Whisper));
+    assert_eq!(choose(d.path(), None, None), Ok(DEFAULT));
     assert_eq!(health(d.path()), None);
 }
 

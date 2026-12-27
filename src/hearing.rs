@@ -21,6 +21,12 @@ const SERVER: &str = ".model-server";
 const RETRY: Duration = Duration::from_secs(60);
 /// Wait between tries at a server that refused a clip. Same pause as a full disk in transcribe.rs.
 const SERVER_PAUSE: Duration = Duration::from_secs(10);
+/// The model until you choose one. Only the macOS build uses the GPU; on a CPU, Whisper is far slower than live speech.
+const DEFAULT: Model = if cfg!(target_os = "macos") {
+    Model::Whisper
+} else {
+    Model::Fast
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Model {
@@ -55,12 +61,12 @@ impl Model {
         Self::ALL.into_iter().find(|m| m.id() == id.trim())
     }
 
-    /// The saved choice in `dir`. No file or an unknown word is Whisper.
+    /// The saved choice in `dir`. No file or an unknown word is [`DEFAULT`].
     fn chosen(dir: &Path) -> Self {
         std::fs::read_to_string(dir.join(CHOICE))
             .ok()
             .and_then(|s| Self::from_id(&s))
-            .unwrap_or(Model::Whisper)
+            .unwrap_or(DEFAULT)
     }
 
     fn available(self, dir: &Path) -> bool {

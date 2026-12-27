@@ -168,12 +168,12 @@ fn panel_in_a_browser() {
 
     // Picking a model in the menu changes the CLI's choice.
     tab.evaluate(
-        "(() => { document.getElementById('model').value = 'fast'; document.getElementById('use-model').click(); })()",
+        "(() => { document.getElementById('model').value = 'whisper'; document.getElementById('use-model').click(); })()",
         false,
     )
     .expect("pick");
     let until = Instant::now() + Duration::from_secs(20);
-    while chosen(dir.path()) != "fast" {
+    while chosen(dir.path()) != "whisper" {
         assert!(
             Instant::now() < until,
             "the model pick did not reach ozen models"
