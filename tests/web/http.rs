@@ -96,20 +96,20 @@ fn the_page_needs_no_token_and_holds_no_data() {
 fn a_model_post_without_the_token_changes_nothing() {
     let dir = folder(&[]);
     let app = App::start(dir.path());
-    let r = send(app.port, "POST", "/api/model", &[], r#"{"id":"fast"}"#);
+    let r = send(app.port, "POST", "/api/model", &[], r#"{"id":"whisper"}"#);
     assert_eq!(r.status, 401);
-    assert_eq!(chosen(dir.path()), "whisper");
+    assert_eq!(chosen(dir.path()), "fast");
 }
 
 #[test]
 fn picking_a_model_changes_the_cli_choice() {
     let dir = folder(&[]);
     let app = App::start(dir.path());
-    let r = app.post("/api/model", r#"{"id":"fast"}"#);
+    let r = app.post("/api/model", r#"{"id":"whisper"}"#);
     assert_eq!(r.status, 200, "{}", r.body);
     let v: Value = serde_json::from_str(&r.body).expect("JSON");
     assert_eq!(v["ok"], true);
-    assert_eq!(chosen(dir.path()), "fast");
+    assert_eq!(chosen(dir.path()), "whisper");
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn a_server_url_and_name_make_the_server_the_choice() {
 fn bad_model_requests_get_400_and_change_nothing() {
     let dir = folder(&[]);
     let app = App::start(dir.path());
-    let huge = format!(r#"{{"id":"fast","pad":"{}"}}"#, "x".repeat(5000));
+    let huge = format!(r#"{{"id":"whisper","pad":"{}"}}"#, "x".repeat(5000));
     for body in [
         r#"{"id":"rm -rf"}"#,
         r#"{"url":"ftp://speech.example.test"}"#,
@@ -140,7 +140,7 @@ fn bad_model_requests_get_400_and_change_nothing() {
     ] {
         assert_eq!(app.post("/api/model", body).status, 400, "{body}");
     }
-    assert_eq!(chosen(dir.path()), "whisper");
+    assert_eq!(chosen(dir.path()), "fast");
 }
 
 #[test]
