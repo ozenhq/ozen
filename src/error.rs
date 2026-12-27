@@ -112,7 +112,7 @@ pub enum App {
     AddressNotShown(std::io::Error, Reach),
     /// The tray failed (its error), and the panel keeps serving.
     #[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon
-    StillRuns(String),
+    StillRuns(NoTray),
     /// (the status code, the cause)
     ReplyNotSent(u16, std::io::Error),
     /// ShellExecuteW's code. Never the URL: it holds the token.
@@ -276,18 +276,19 @@ impl fmt::Display for App {
 impl std::error::Error for App {}
 
 /// The Windows tray icon could not be made. The panel still runs at its URL.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon
 #[derive(Debug)]
 pub struct NoTray(pub String);
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 impl fmt::Display for NoTray {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "no tray icon: {}", self.0)
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 impl std::error::Error for NoTray {}
 
 /// Pause or Stop could not write the file that asks the Windows recorder to stop.

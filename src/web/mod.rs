@@ -94,7 +94,8 @@ pub fn run() {
 }
 
 fn stop(e: &error::App) -> ! {
-    eprintln!("{e}");
+    // eprintln would panic on a closed stderr, and there is nowhere else to say it
+    let _ = writeln!(io::stderr(), "{e}");
     exit(1)
 }
 

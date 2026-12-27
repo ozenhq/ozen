@@ -2,29 +2,28 @@
 //! The record-mode watcher starts only when the panel is reachable: a tray icon, or a try to open the browser
 //! (when that fails, a message box shows the address).
 use super::log;
-use crate::error::{App, Reach};
-use std::fmt::Display;
+use crate::error::{App, NoTray, Reach};
 use std::io;
 
 /// What `run()` does when the tray returns.
-pub enum End<E> {
+pub enum End {
     /// Quit in the tray: the process ends.
     Quit,
     /// Keep serving. The cause is the tray's error.
-    Serve(E),
+    Serve(NoTray),
     /// Stop. The cause is the tray's error, then the message to show.
-    Stop(E, App),
+    Stop(NoTray, App),
 }
 
 /// Opens the browser, runs `tray` and starts `watch` once the panel is reachable. `log` gets the address messages.
 /// `open` is Some when the browser may be opened (no `OZEN_NO_BROWSER`); it runs after `watch`, as before.
-pub fn with_tray<E>(
+pub fn with_tray(
     mut unshown: Option<io::Error>,
     open: Option<impl FnOnce()>,
     watch: impl FnOnce(),
-    tray: impl FnOnce(&mut dyn FnMut()) -> Result<(), E>,
+    tray: impl FnOnce(&mut dyn FnMut()) -> Result<(), NoTray>,
     mut log: impl FnMut(App),
-) -> End<E> {
+) -> End {
     let browser = open.is_some();
     let reachable = unshown.is_none() || browser;
     let mut watch = Some(watch);
@@ -60,10 +59,10 @@ pub fn with_tray<E>(
 
 /// Acts on how the tray ended. True: Quit, the caller returns. Serve logs the cause. Stop logs it, then calls `stop`.
 #[cfg_attr(not(windows), allow(dead_code))] // only the Windows run calls it
-pub fn finish<E: Display>(end: End<E>, stop: impl FnOnce(&App)) -> bool {
+pub fn finish(end: End, stop: impl FnOnce(&App)) -> bool {
     match end {
         End::Quit => return true,
-        End::Serve(e) => log::warn(App::StillRuns(e.to_string())),
+        End::Serve(e) => log::warn(App::StillRuns(e)),
         End::Stop(e, why) => {
             log::error(e);
             stop(&why)
@@ -75,6 +74,10 @@ pub fn finish<E: Display>(end: End<E>, stop: impl FnOnce(&App)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn no_icon() -> NoTray {
+        NoTray("boom".into())
+    }
 
     fn cause() -> io::Error {
         io::Error::other("disk full")
@@ -90,7 +93,7 @@ mod tests {
             || watched = true,
             |shown| {
                 shown();
-                Ok::<(), &str>(())
+                Ok::<(), NoTray>(())
             },
             |e| logged.push(e.to_string()),
         );
@@ -111,10 +114,10 @@ mod tests {
             Some(cause()),
             Some(|| opened = true),
             || watched = true,
-            |_| Err("no icon"),
+            |_| Err(no_icon()),
             |e| logged.push(e.to_string()),
         );
-        assert!(matches!(end, End::Serve("no icon")));
+        assert!(matches!(end, End::Serve(NoTray(_))));
         assert!(watched);
         assert!(opened);
         assert_eq!(
@@ -133,12 +136,12 @@ mod tests {
             Some(cause()),
             None::<fn()>,
             || watched = true,
-            |_| Err("no icon"),
+            |_| Err(no_icon()),
             |e| logged.push(e.to_string()),
         );
         match end {
             End::Stop(t, why) => {
-                assert_eq!(t, "no icon");
+                assert_eq!(t.0, "boom");
                 assert_eq!(
                     why.to_string(),
                     "ozen app stopped: its address was not written (disk full). Run it again with its output open"
@@ -153,14 +156,14 @@ mod tests {
     #[test]
     fn finish_stops_only_on_stop_and_returns_true_only_on_quit() {
         let mut stopped = 0;
-        assert!(finish(End::<&str>::Quit, |_| stopped += 1));
-        assert!(!finish(End::Serve("no icon"), |_| stopped += 1));
+        assert!(finish(End::Quit, |_| stopped += 1));
+        assert!(!finish(End::Serve(no_icon()), |_| stopped += 1));
         assert_eq!(stopped, 0);
-        assert!(!finish(End::Stop("no icon", App::Running), |_| stopped += 1));
+        assert!(!finish(End::Stop(no_icon(), App::Running), |_| stopped += 1));
         assert_eq!(stopped, 1);
         assert_eq!(
-            App::StillRuns("no tray icon".into()).to_string(),
-            "no tray icon; the panel still runs"
+            App::StillRuns(no_icon()).to_string(),
+            "no tray icon: boom; the panel still runs"
         );
     }
 }
