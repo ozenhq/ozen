@@ -15,7 +15,7 @@ server you set (see the speech model below) receives audio.
   - `mic`: your microphone
   - `local`: every other app, e.g. a video or the `say` command. Never transcribed; it only
     tells the transcriber when the computer itself is talking.
-- **Transcribes Hebrew and English.** On-device Whisper (large-v3-turbo, run on the GPU in Rust by `src/whisper.rs`) per utterance, language picked between `he` and `en`
+- **Transcribes Hebrew and English.** On macOS, by default: on-device Whisper (large-v3-turbo, run on the GPU in Rust by `src/whisper.rs`) per utterance, language picked between `he` and `en`
   for each one: Hebrew goes to [ivrit.ai's Hebrew-trained turbo](https://huggingface.co/mlx-community/ivrit-ai-whisper-large-v3-turbo-mlx),
   English to stock large-v3-turbo. Each call is hinted with the vocabulary (terms and names to spell right, e.g. Kev,
   PR, code review; `vocab.json`, edited through the MCP tools; an older `vocab.txt` moves there on the first edit) and the previous line. Known filler that Whisper invents
@@ -222,6 +222,7 @@ background on the first start; until it's ready, people talking at once stay mer
    **More info > Run anyway**.
 4. Choose the speech model: `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add the
    model's name after the URL if it needs one). Without this step ozen downloads the Fast model and runs it here.
+   Fast writes no punctuation or capital letters; see **Choose the speech model** above for the other models.
 5. `.\ozen.exe start` records and transcribes into `transcript.txt`; `.\ozen.exe stop` ends it. `.\ozen.exe app`
    opens the panel.
 
