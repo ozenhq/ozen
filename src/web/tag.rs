@@ -1,7 +1,7 @@
 //! Tagging a line from the panel: the tag menu (`/api/menu`), the line's audio (`/api/clip`) and the tag itself
 //! (`/api/tag`), the same as `ozen tag-menu`, `ozen play` and `ozen tag`/`ozen ignore`. Every id must be a line in
 //! lines.jsonl; a request never carries a list of ids (the server finds them), so no command line gets long.
-use super::{Out, Reply, refuse};
+use super::{Out, Reply, log, refuse};
 use crate::crdt::read_map;
 use crate::{clips, error, ignore, panel, tag_menu};
 use serde_json::{Value, json};
@@ -22,14 +22,14 @@ pub(super) fn sound(path: &str, object: bool) -> bool {
         Ok(text) if object => match serde_json::from_str::<serde_json::Map<String, Value>>(&text) {
             Ok(_) => true,
             Err(e) => {
-                eprintln!("ozen app: {path}: {e}");
+                log::error(format_args!("{path}: {e}"));
                 false
             }
         },
         Ok(_) => true,
         Err(e) if e.kind() == io::ErrorKind::NotFound => true,
         Err(e) => {
-            eprintln!("ozen app: {path}: {e}");
+            log::error(format_args!("{path}: {e}"));
             false
         }
     }
@@ -83,7 +83,7 @@ pub fn clip(query: &str) -> Reply {
 
 /// A clip that could not be made or read: the cause to the terminal, a fixed sentence to the page.
 fn clip_failed(e: &clips::ClipError) -> Reply {
-    eprintln!("ozen app: clip: {e}");
+    log::error(format_args!("clip: {e}"));
     refuse(500, &error::App::ClipFailed)
 }
 
@@ -171,7 +171,7 @@ fn retrain(run: impl Fn(&[&str]) -> io::Result<Out>) -> Reply {
         Ok(out) => out.message(),
         Err(e) => e.to_string(),
     };
-    eprintln!("ozen app: ozen retrain: {why}");
+    log::error(format_args!("ozen retrain: {why}"));
     refuse(500, &error::App::Retrain)
 }
 
