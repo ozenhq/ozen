@@ -173,10 +173,15 @@ dialog h2 { margin-top: 0; }
     return fetch(path, opt);
   };
 
-  const UNANSWERED = 'Ozen is not answering';
+  const UNANSWERED = 'Ozen is not answering', UNREADABLE = 'Ozen sent an answer that this page cannot read. Check the state shown, then try again.';
 
-  const say = (text, failed) => {
-    $('message').textContent = text ? (failed ? 'Not done: ' : '') + text : '';
+  // A POST reply as {ok, message}. `unread`: a 2xx reply that is not JSON; a refused reply keeps the server's text.
+  const readReply = (r, text) => {
+    try { return JSON.parse(text); } catch { return { ok: false, unread: r.ok, message: r.ok ? UNREADABLE : text }; }
+  };
+
+  const say = (text, failed, plain) => {
+    $('message').textContent = text ? (failed && !plain ? 'Not done: ' : '') + text : '';
     if (!text || !failed) return;
     const face = document.createElement('span'); // decoration: not read aloud
     face.setAttribute('aria-hidden', 'true');
@@ -352,12 +357,11 @@ dialog h2 { margin-top: 0; }
     try {
       const r = await api(path, 'POST', body);
       const text = await r.text();
-      let j;
-      try { j = JSON.parse(text); } catch { j = { ok: false, message: text }; }
+      const j = readReply(r, text);
       const ok = r.ok && j.ok === true;
-      if (!ok) console.error('POST ' + path, r.status, j.message);
+      if (!ok) console.error('POST ' + path, r.status, text);
       const changed = name === 'model' || name === 'server' ? 'Speech model changed.' : '';
-      say(j.message || (ok ? changed : 'the command failed'), !ok);
+      say(j.message || (ok ? changed : 'the command failed'), !ok, j.unread);
     } catch (e) {
       console.error('POST ' + path, e);
       say(UNANSWERED, true);
