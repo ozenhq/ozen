@@ -99,13 +99,12 @@ jobs:
           winget install Gyan.FFmpeg --accept-source-agreements --accept-package-agreements --disable-interactivity
           Write-Host "winget exit $LASTEXITCODE"
           # what a new terminal would have on its PATH
-          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
+          $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
           "$env:LOCALAPPDATA\Microsoft\WinGet\Links" >> $env:GITHUB_PATH
-          foreach ($d in [Environment]::GetEnvironmentVariable('Path', 'User') -split ';') { if ($d) { $d >> $env:GITHUB_PATH } }
           (Get-Command ffmpeg).Source
           ffmpeg -version | Select-Object -First 1
           python -m pip install --only-binary :all: sounddevice==0.5.6 numpy
-          exit 0
+          exit $LASTEXITCODE
 
       - name: Make the speech
         shell: powershell
