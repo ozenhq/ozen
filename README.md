@@ -233,8 +233,9 @@ Then, for both ways:
 
 1. In PowerShell, run `cd $HOME\ozen\target\release`. The binaries are not signed: if Windows blocks one, press
    **More info > Run anyway**.
-2. Choose the speech model: `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add the
-   model's name after the URL if it needs one). Without this step ozen downloads Whisper and runs it here.
+2. Choose the speech model: `.\ozen.exe model fast` runs Fast on this computer. Whisper runs on the processor on Windows,
+   which is too slow for live speech. `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add
+   the model's name after the URL if it needs one).
 3. `.\ozen.exe start` records and transcribes into `transcript.txt`; `.\ozen.exe stop` ends it. `.\ozen.exe app`
    opens the panel.
 
