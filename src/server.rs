@@ -1,6 +1,6 @@
 //! A speech-to-text server the user chose (`ozen model <url> [name]`): any server with OpenAI's
 //! `/audio/transcriptions` API, such as whisper.cpp, faster-whisper, vLLM or a hosted API. Each clip's audio goes to it.
-use crate::error::BadServer;
+use crate::error::{BadServer, redact};
 use serde_json::Value;
 use std::io::Cursor;
 use std::time::Duration;
@@ -39,12 +39,12 @@ impl Server {
     /// Checks a server URL (http or https, no user name or password) and an optional one-word model name.
     pub fn new(url: &str, name: Option<&str>) -> Result<Server, BadServer> {
         if url.contains(char::is_whitespace) {
-            return Err(BadServer::Space(url.into()));
+            return Err(BadServer::Space(redact(url)));
         }
         let parsed =
-            Url::parse(url.trim_end_matches('/')).map_err(|e| BadServer::NotUrl(url.into(), e))?;
+            Url::parse(url.trim_end_matches('/')).map_err(|e| BadServer::NotUrl(redact(url), e))?;
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(BadServer::Scheme(url.into()));
+            return Err(BadServer::Scheme(redact(url)));
         }
         if !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(BadServer::UserInfo);
