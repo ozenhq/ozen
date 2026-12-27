@@ -267,3 +267,21 @@ fn state_makes_no_network_call_however_many_lines() {
         Err(e) => panic!("accept: {e}"),
     }
 }
+
+#[test]
+fn a_second_app_in_the_folder_is_refused_with_a_log_level() {
+    let dir = folder(&[]);
+    let _first = App::start(dir.path());
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_ozen"))
+        .arg("app")
+        .env("OZEN_DIR", dir.path())
+        .env("OZEN_NO_BROWSER", "1")
+        .output()
+        .expect("run a second ozen app");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(
+        err.starts_with("ozen app: error: ozen app is already running"),
+        "{err}"
+    );
+}
