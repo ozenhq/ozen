@@ -73,17 +73,22 @@
       }
       if (!here(id)) return;
       if (text !== null) return note(text, true);
-      stopAudio();
-      audioUrl = URL.createObjectURL(blob);
-      const a = $('tag-audio');
-      a.src = audioUrl;
-      a.hidden = false;
-      a.play().catch((e) => {
-        if (e.name === 'AbortError') return; // a stop or a newer clip interrupted it: not a failure
-        console.error('audio play', e);
-        if (here(id)) note(ERRORS.audioPlay, true);
-      });
-      note('');
+      try {
+        stopAudio();
+        audioUrl = URL.createObjectURL(blob);
+        const a = $('tag-audio');
+        a.src = audioUrl;
+        a.hidden = false;
+        a.play().catch((e) => {
+          if (e.name === 'AbortError') return; // a stop or a newer clip interrupted it: not a failure
+          console.error('audio play', e);
+          if (here(id)) note(ERRORS.audioPlay, true);
+        });
+        note('');
+      } catch (e) {
+        console.error('audio setup', e);
+        note(ERRORS.audioLoad, true);
+      }
     } finally {
       if (loading === id) loading = null;
     }

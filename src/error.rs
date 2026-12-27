@@ -265,9 +265,9 @@ impl fmt::Display for App {
                 f.write_str("only an unnamed speaker has lines to ignore all at once")
             }
             Self::NoClip(why) => f.write_str(why),
-            Self::ClipFailed => f.write_str(
-                "Ozen could not make the audio of this line: the window where `ozen app` runs has the details",
-            ),
+            Self::ClipFailed => {
+                write!(f, "Ozen could not make the audio of this line: {NO_REASON}")
+            }
             Self::LinesFile => f.write_str(
                 "Ozen could not read lines.jsonl: check that the file can be read, then try again",
             ),
@@ -277,19 +277,15 @@ impl fmt::Display for App {
             Self::Save => f.write_str(
                 "Ozen could not save the tag: check that the ozen folder can be written",
             ),
-            Self::Retrain => f.write_str(
-                "The tag is saved, but retraining failed: the window where `ozen app` runs has the details",
-            ),
-            Self::Command(name) => write!(
-                f,
-                "`ozen {name}` did not work. The window where `ozen app` runs has the details"
-            ),
+            Self::Retrain => write!(f, "The tag is saved, but retraining failed: {NO_REASON}"),
+            Self::Command(name) => write!(f, "`ozen {name}` did not work: {NO_REASON}"),
             Self::BadFix => f.write_str("Ozen did not understand that fix request"),
             Self::FixesFile => f.write_str(
                 "Ozen could not read fixes.json, so the text was not changed: check that the file is readable JSON",
             ),
-            Self::Fix => f.write_str(
-                "Fixing the text did not finish: check the line in the transcript, then save it again. The window where `ozen app` runs has the details",
+            Self::Fix => write!(
+                f,
+                "Fixing the text did not finish: check the line in the transcript, then save it again; {NO_REASON}"
             ),
         }
     }
