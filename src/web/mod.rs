@@ -1,12 +1,10 @@
 //! `ozen app` off macOS: a panel on 127.0.0.1 that only calls the ozen CLI. Windows adds a tray icon (tray.rs).
 //! The page holds no data; every `/api` call needs the token that the URL's fragment carries.
-use crate::{error, fixes, hearing, panel};
-use cli::{Out, ozen_run, read};
+use crate::error;
+use cli::{Out, ozen_run};
 use serde_json::{Value, json};
-use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
-use std::path::Path;
 use std::process::exit;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -16,9 +14,12 @@ mod cli;
 mod fix;
 mod log;
 mod mode;
+mod state;
 mod tag;
 #[cfg(windows)]
 mod tray;
+
+use state::voiced;
 
 const PAGE: &str = include_str!("page.html");
 const ERRORS_JS: &str = include_str!("errors/errors.js"); // the page's error texts, put first in the script
@@ -151,7 +152,7 @@ fn route(req: &mut Request, panel: &Panel) -> Reply {
     }
     let method = req.method().clone();
     match (method, path) {
-        (Method::Get, "/api/state") => match state(panel) {
+        (Method::Get, "/api/state") => match state::state(panel) {
             Ok(v) => (200, "application/json", v.to_string().into_bytes()),
             Err(e) => {
                 log::error(e);
@@ -212,79 +213,6 @@ fn same(a: &str, b: &str) -> bool {
             .zip(b.bytes())
             .fold(0, |acc, (x, y)| acc | (x ^ y))
             == 0
-}
-
-/// Everything the page shows, read from the CLI and the panel's own functions (the same ones `ozen transcript` uses).
-fn state(panel: &Panel) -> io::Result<Value> {
-    // two processes on every poll: run them side by side
-    let (status, health) = thread::scope(|s| {
-        let health = s.spawn(|| read(&["health"]));
-        (read(&["status"]), health.join())
-    });
-    let status = status?;
-    // a failed health check is a warning: the buttons, Stop above all, must keep working
-    let health = health
-        .map_err(|_| io::Error::other("the health check panicked"))
-        .and_then(|h| h)
-        .unwrap_or_else(|e| {
-            log::warn(e);
-            error::App::Command("health".into()).to_string()
-        });
-    let mut health: Vec<String> = health
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(String::from)
-        .collect();
-    // a data file that cannot be read is a warning too; its lines are not shown as an empty transcript
-    let mut transcript = panel::transcript_json("");
-    let errors = transcript["errors"].take();
-    let unreadable = errors.as_array().is_some_and(|e| !e.is_empty());
-    health.extend(
-        errors
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.as_str().map(String::from)),
-    );
-    health.extend(mode::health(panel));
-    let (shown, review) = lines(transcript);
-    Ok(json!({
-        "status": status,
-        "controls": panel::controls_json(&status, false),
-        "health": health,
-        "unreadable": unreadable,
-        "lines": shown,
-        "review": review,
-        "models": hearing::menu(Path::new("")),
-        "auto": mode::status(panel),
-    }))
-}
-
-/// The ids of the lines `ozen fix` takes: those with a voiceprint. The page offers them and `/api/fix` accepts them.
-fn voiced() -> HashSet<String> {
-    fixes::lines()
-        .iter()
-        .map(|r| panel::str_of(r, "id").to_string())
-        .collect()
-}
-
-/// The transcript's lines, each with `fixable`, and the ids Review asks about now (most uncertain first): the
-/// unsure lines whose `until` is not past yet. Both come from the caller's one `transcript_json` call.
-fn lines(mut t: Value) -> (Value, Vec<String>) {
-    let mut lines = t["lines"].take();
-    let voiced = voiced();
-    for line in lines.as_array_mut().into_iter().flatten() {
-        line["fixable"] = json!(line["id"].as_str().is_some_and(|id| voiced.contains(id)));
-    }
-    let now = chrono::Utc::now().timestamp() as f64;
-    let review = t["review"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|u| u["until"].as_f64().is_some_and(|until| until >= now))
-        .filter_map(|u| u["id"].as_str().map(String::from))
-        .collect();
-    (lines, review)
 }
 
 /// Runs a command for the panel: {"ok", "message"}. A failure is printed here in full; the page gets the CLI's
