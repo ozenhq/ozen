@@ -3,7 +3,7 @@
 const NO_REASON = '/*NO_REASON*/'; // from the Rust side (error.rs)
 const STATUS = { offline: 'No connection', refused: 'Request refused', page: 'Page error' };
 const ERRORS = {
-  net: 'Ozen is not answering. Check that `ozen app` is still running.',
+  net: 'Ozen is not answering. Check that `ozen app` is still running. If it stopped, start it and open the new address it prints.',
   refused: 'Ozen refused the request and gave no reason: ' + NO_REASON + '.',
   parse: 'Ozen sent an answer that this page cannot read. Restart `ozen app` and open the new address it prints.',
   render: 'The page failed to show the answer. Press Retry. If it fails again, restart `ozen app` and open the new address.',

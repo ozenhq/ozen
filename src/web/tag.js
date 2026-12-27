@@ -81,6 +81,7 @@
         a.hidden = false;
         a.play().catch((e) => {
           if (e.name === 'AbortError') return; // a stop or a newer clip interrupted it: not a failure
+          if (e.name === 'NotSupportedError') return; // the audio element's error event shows the load text
           console.error('audio play', e);
           if (here(id)) note(ERRORS.audioPlay, true);
         });
