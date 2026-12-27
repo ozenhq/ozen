@@ -238,13 +238,13 @@ Then, for both ways:
 
 1. In PowerShell, run `cd $HOME\ozen\target\release`. The binaries are not signed: if Windows blocks one, press
    **More info > Run anyway**.
-2. Choose the speech model, if you want another one than Fast. Without this step ozen downloads Fast and runs it here.
-   On Windows every local model runs on the processor, and Whisper is too slow there for live speech. Fast writes no
-   punctuation or capital letters. `.\ozen.exe model http://localhost:8000/v1` uses your own transcription server (add
-   the model's name after the URL if it needs one). You can also choose in the panel: under **Model**, pick one and
-   press **Use this model**.
+2. Choose the speech model, if you want a model other than Fast. Without this step ozen downloads Fast (about 2 GB) at
+   the first start and runs it here. On Windows every local model runs on the processor, and Whisper is too slow there
+   for live speech. Fast writes no punctuation or capital letters. `.\ozen.exe model http://localhost:8000/v1` uses
+   your own transcription server (add the model's name after the URL if it needs one).
 3. `.\ozen.exe start` records and transcribes into `transcript.txt`; `.\ozen.exe stop` ends it. `.\ozen.exe app`
-   opens the panel.
+   opens the panel. To change the model there, pick one under **Model** and press **Use this model**. For a server,
+   open **Speech server**, type its URL and press **Use this server**.
 
 This build has not been tried on real Windows audio hardware.
 
