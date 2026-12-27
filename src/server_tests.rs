@@ -209,14 +209,29 @@ fn an_error_never_shows_the_password() {
         assert!(!e.to_string().contains("hunter"), "{e}");
         assert!(!format!("{e:?}").contains("hunter"), "{e:?}");
     }
-    assert_eq!(
-        redact("https://user:pa ss/w?x#y@host/v1"),
-        "https://***@host/v1"
-    );
+    assert_eq!(redact("https://user:pa ss/w?x#y@host/v1"), "https://***");
     assert_eq!(redact("user:pw@http://host"), "***@http://host");
     assert_eq!(redact("https://host/a@b"), "https://***@b");
     assert_eq!(
         redact("https://stt.example.com/v1"),
         "https://stt.example.com/v1"
     );
+}
+
+#[test]
+fn an_error_never_shows_the_query() {
+    for url in [
+        "https://stt.example.com/v1?api_key=hunter 2",
+        "https://host:99999/v1?api_key=hunter2",
+        "ftp://stt.example.com/v1#hunter2",
+        "ftp://stt.example.com/v1?email=a@b.com&api_key=hunter2",
+        "ftp://user:pw@stt.example.com/v1?api_key=hunter2",
+    ] {
+        let e = Server::new(url, None).unwrap_err();
+        assert!(!e.to_string().contains("hunter"), "{e}");
+        assert!(!format!("{e:?}").contains("hunter"), "{e:?}");
+    }
+    assert_eq!(redact("https://host/v1?key=x#y"), "https://host/v1?***");
+    assert_eq!(redact("https://u:p@host/v1#x"), "https://***@host/v1#***");
+    assert_eq!(redact("host/v1?next=http://x"), "host/v1?***");
 }
