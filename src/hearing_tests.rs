@@ -101,7 +101,7 @@ fn an_unknown_model_with_a_password_is_not_echoed() {
     let d = tempfile::tempdir().unwrap();
     let err = choose(d.path(), Some("ftp://user:hunter2@stt.example.com"), None).unwrap_err();
     assert!(!err.contains("hunter2"), "{err}");
-    assert!(err.contains("ftp://stt.example.com"), "{err}");
+    assert!(err.contains("ftp://***@stt.example.com"), "{err}");
 }
 
 #[test]

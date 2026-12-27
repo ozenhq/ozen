@@ -211,9 +211,10 @@ fn an_error_never_shows_the_password() {
     }
     assert_eq!(
         redact("https://user:pa ss/w?x#y@host/v1"),
-        "https://host/v1"
+        "https://***@host/v1"
     );
-    assert_eq!(redact("user:pw@http://host"), "http://host");
+    assert_eq!(redact("user:pw@http://host"), "***@http://host");
+    assert_eq!(redact("https://host/a@b"), "https://***@b");
     assert_eq!(
         redact("https://stt.example.com/v1"),
         "https://stt.example.com/v1"

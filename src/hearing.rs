@@ -108,7 +108,7 @@ pub fn choose(dir: &Path, id: Option<&str>, name: Option<&str>) -> Result<Model,
         Model::from_id(id).ok_or_else(|| {
             format!(
                 "no model {}: choose whisper, fast, mine, server or a server URL",
-                crate::server::redact(id)
+                crate::error::redact(id)
             )
         })?
     };

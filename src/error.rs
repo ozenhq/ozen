@@ -84,6 +84,19 @@ impl fmt::Display for PathNotExtended<'_> {
 
 impl std::error::Error for PathNotExtended<'_> {}
 
+/// Marks the user info as `***@`, cutting at the last `@` on purpose: a password with `/`, `?` or `#`
+/// then never prints.
+pub(crate) fn redact(url: &str) -> String {
+    let Some(at) = url.rfind('@') else {
+        return url.to_string();
+    };
+    let rest = &url[at + 1..];
+    match url.find("://") {
+        Some(i) if !url[..i].contains([':', '@']) => format!("{}***@{rest}", &url[..i + 3]),
+        _ => format!("***@{rest}"),
+    }
+}
+
 /// Why a speech server the user set can't be used.
 #[derive(Debug, PartialEq)]
 pub enum BadServer {

@@ -1,6 +1,6 @@
 //! A speech-to-text server the user chose (`ozen model <url> [name]`): any server with OpenAI's
 //! `/audio/transcriptions` API, such as whisper.cpp, faster-whisper, vLLM or a hosted API. Each clip's audio goes to it.
-use crate::error::BadServer;
+use crate::error::{BadServer, redact};
 use serde_json::Value;
 use std::io::Cursor;
 use std::time::Duration;
@@ -33,18 +33,6 @@ pub fn key() -> Option<String> {
         .ok()
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
-}
-
-/// Drops the user info (up to the last `@`), so a password never reaches an error text.
-pub(crate) fn redact(url: &str) -> String {
-    let Some(at) = url.rfind('@') else {
-        return url.to_string();
-    };
-    let rest = &url[at + 1..];
-    match url.find("://") {
-        Some(i) if !url[..i].contains([':', '@']) => format!("{}{rest}", &url[..i + 3]),
-        _ => rest.to_string(),
-    }
 }
 
 impl Server {
