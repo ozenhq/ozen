@@ -110,6 +110,9 @@ pub enum App {
     Listen(std::io::Error),
     /// The panel address was not written: (the cause, where the address can still be used).
     AddressNotShown(std::io::Error, Reach),
+    /// The tray failed (its error), and the panel keeps serving.
+    #[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon
+    StillRuns(String),
     /// (the status code, the cause)
     ReplyNotSent(u16, std::io::Error),
     /// ShellExecuteW's code. Never the URL: it holds the token.
@@ -195,6 +198,7 @@ impl fmt::Display for App {
                 f,
                 "ozen app stopped: its address was not written ({e}). Run it again with its output open"
             ),
+            Self::StillRuns(cause) => write!(f, "{cause}; the panel still runs"),
             Self::ReplyNotSent(code, e) => write!(f, "the reply with status {code} was not sent: {e}"),
             #[cfg(windows)]
             Self::NoBrowser(code) => write!(f, "could not open the browser (code {code})"),

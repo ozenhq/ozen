@@ -114,7 +114,7 @@ fn wide(s: &str) -> Vec<u16> {
 /// A failure the person must see: the tray has no other place for a message. `logged` goes to the log, not `text`.
 fn alert(text: &str, logged: impl Display) {
     log::error(logged);
-    let (text, title) = (wide(text), wide("Ozen"));
+    let (text, title) = (wide(&format!("{text} (◕‿◕)")), wide("Ozen"));
     // SAFETY: both strings are NUL terminated and live through the call
     unsafe { MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONWARNING) };
 }

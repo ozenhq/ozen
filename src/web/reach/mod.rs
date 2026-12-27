@@ -1,5 +1,6 @@
 //! Windows: runs the tray after the panel address was written, or not. Picks quit, keep serving, or stop.
-//! The record-mode watcher starts only when the panel is reachable: a tray icon, or a browser that was opened.
+//! The record-mode watcher starts only when the panel is reachable: a tray icon, or a try to open the browser
+//! (when that fails, a message box shows the address).
 use super::log;
 use crate::error::{App, Reach};
 use std::fmt::Display;
@@ -62,9 +63,9 @@ pub fn with_tray<E>(
 pub fn finish<E: Display>(end: End<E>, stop: impl FnOnce(&App)) -> bool {
     match end {
         End::Quit => return true,
-        End::Serve(e) => log::warn(format_args!("{e}; the panel still runs")),
+        End::Serve(e) => log::warn(App::StillRuns(e.to_string())),
         End::Stop(e, why) => {
-            log::warn(e);
+            log::error(e);
             stop(&why)
         }
     }
@@ -147,5 +148,19 @@ mod tests {
         }
         assert!(!watched);
         assert!(logged.is_empty());
+    }
+
+    #[test]
+    fn finish_stops_only_on_stop_and_returns_true_only_on_quit() {
+        let mut stopped = 0;
+        assert!(finish(End::<&str>::Quit, |_| stopped += 1));
+        assert!(!finish(End::Serve("no icon"), |_| stopped += 1));
+        assert_eq!(stopped, 0);
+        assert!(!finish(End::Stop("no icon", App::Running), |_| stopped += 1));
+        assert_eq!(stopped, 1);
+        assert_eq!(
+            App::StillRuns("no tray icon".into()).to_string(),
+            "no tray icon; the panel still runs"
+        );
     }
 }
