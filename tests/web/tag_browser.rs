@@ -247,4 +247,18 @@ fn an_unreadable_2xx_reply_is_not_shown_as_server_text() {
         "the server's text in the dialog",
         "document.getElementById('tag-state').textContent === 'Ozen is busy.'",
     );
+
+    // The same, with the dialog closed before the reply: the sentence goes to the page, marked as a failure.
+    answer_next_post(&tab, "/api/tag", 200, "not json");
+    eval(
+        &tab,
+        "document.getElementById('tag-new').requestSubmit(); document.getElementById('tag').close()",
+    );
+    wait_for(
+        &tab,
+        "the page's sentence after the dialog closed",
+        &format!(
+            "(m => m.startsWith('{unread}') && m.endsWith('(◕‿◕)'))(document.getElementById('message').textContent)"
+        ),
+    );
 }

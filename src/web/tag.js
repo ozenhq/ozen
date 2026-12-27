@@ -1,5 +1,5 @@
   // "Who said this?": a speaker button opens the dialog. This is a fragment of page.html's script (it uses its
-  // `$`, `api`, `refresh`, `say`, `shown`, `UNANSWERED` and `UNREADABLE`), placed where the page's script marker is. Text is set with textContent only.
+  // `$`, `api`, `refresh`, `say`, `shown`, `readReply` and `UNANSWERED`), placed where the page's script marker is. Text is set with textContent only.
   const dlg = $('tag');
   let current = null; // the line id the dialog is for
   let loading = null; // the line id whose clip is being fetched
@@ -96,8 +96,8 @@
     try {
       const r = await api('/api/tag', 'POST', body);
       const text = await r.text();
-      let j;
-      try { j = JSON.parse(text); } catch { unread = r.ok; j = { ok: false, message: unread ? UNREADABLE : text }; }
+      const j = readReply(r, text);
+      unread = j.unread;
       if (r.ok && j.ok === true) { if (here(id)) dlg.close(); }
       else {
         console.error('POST /api/tag', r.status, text);
@@ -110,7 +110,7 @@
     busy(false);
     await refresh();
     if (err && here(id)) { note(err, true); focused?.focus({ preventScroll: true }); }
-    else if (err) say(err, !unread);
+    else if (err) say(err, true, unread);
     if (!dlg.open) (queued && !err && !$('review').disabled ? $('review').focus({ preventScroll: true }) : back(id));
   };
 

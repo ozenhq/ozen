@@ -175,6 +175,11 @@ dialog h2 { margin-top: 0; }
 
   const UNANSWERED = 'Ozen is not answering', UNREADABLE = 'Ozen sent an answer that this page cannot read. Check the state shown, then try again.';
 
+  // A POST reply as {ok, message}. `unread`: a 2xx reply that is not JSON; a refused reply keeps the server's text.
+  const readReply = (r, text) => {
+    try { return JSON.parse(text); } catch { return { ok: false, unread: r.ok, message: r.ok ? UNREADABLE : text }; }
+  };
+
   const say = (text, failed, plain) => {
     $('message').textContent = text ? (failed && !plain ? 'Not done: ' : '') + text : '';
     if (!text || !failed) return;
@@ -352,12 +357,11 @@ dialog h2 { margin-top: 0; }
     try {
       const r = await api(path, 'POST', body);
       const text = await r.text();
-      let j, unread = false;
-      try { j = JSON.parse(text); } catch { unread = r.ok; j = { ok: false, message: unread ? UNREADABLE : text }; }
+      const j = readReply(r, text);
       const ok = r.ok && j.ok === true;
       if (!ok) console.error('POST ' + path, r.status, text);
       const changed = name === 'model' || name === 'server' ? 'Speech model changed.' : '';
-      say(j.message || (ok ? changed : 'the command failed'), !ok, unread);
+      say(j.message || (ok ? changed : 'the command failed'), !ok, j.unread);
     } catch (e) {
       console.error('POST ' + path, e);
       say(UNANSWERED, true);
