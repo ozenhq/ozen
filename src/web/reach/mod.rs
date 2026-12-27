@@ -62,7 +62,7 @@ pub fn with_tray<E>(
 pub fn finish<E: Display>(end: End<E>, stop: impl FnOnce(&App)) -> bool {
     match end {
         End::Quit => return true,
-        End::Serve(e) => log::warn(e),
+        End::Serve(e) => log::warn(format_args!("{e}; the panel still runs")),
         End::Stop(e, why) => {
             log::warn(e);
             stop(&why)

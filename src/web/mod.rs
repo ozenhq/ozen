@@ -86,7 +86,7 @@ pub fn run() {
             .is_none()
             .then_some(|| tray::open(&url));
         let end = reach::with_tray(unshown, open, watch, |s| tray::run(&url, s), log::error);
-        if reach::finish(end, |why| stop(why)) {
+        if reach::finish(end, |why| tray::fatal(why)) {
             return; // Quit: the process ends with main
         }
     }

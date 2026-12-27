@@ -119,6 +119,12 @@ fn alert(text: &str, logged: impl Display) {
     unsafe { MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONWARNING) };
 }
 
+/// A failure that stops the panel: logged, shown in a box (the terminal may be closed), then exit 1.
+pub fn fatal(why: &error::App) -> ! {
+    alert(&why.to_string(), why);
+    std::process::exit(1)
+}
+
 /// Opens `url` in the default browser. ShellExecuteW starts it directly: no cmd.exe, no shell.
 pub fn open(url: &str) {
     let (verb, file) = (wide("open"), wide(url));
