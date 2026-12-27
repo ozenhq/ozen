@@ -95,10 +95,8 @@ dialog h2 { margin-top: 0; }
   </div>
   </div>
   <section id="warnings" aria-label="Warnings" aria-live="polite">
-    <h2>Warnings</h2>
-    <ul id="warning-list"></ul>
-    <p aria-hidden="true">(◕‿◕)</p>
-  </section>
+    <h2>Warnings</h2><ul id="warning-list"></ul>
+    <p aria-hidden="true">(◕‿◕)</p></section>
 
   <section aria-labelledby="model-h">
     <h2 id="model-h">Model</h2>
@@ -236,7 +234,7 @@ dialog h2 { margin-top: 0; }
 
   // Brings the list to the server's rows: moves and redraws only what differs, drops what left, and follows the
   // newest line while the person is at the bottom.
-  // `unreadable`: lines.jsonl could not be read whole, so an empty list is not "No transcript yet" (the warnings say why)
+  // `unreadable`: lines.jsonl could not be read whole, so an empty list is not "No transcript yet" (see Warnings)
   const lines = (rows, unreadable) => {
     const list = $('lines');
     const root = document.documentElement;
@@ -289,9 +287,8 @@ dialog h2 { margin-top: 0; }
     buttons(s.controls);
     auto(s.auto);
     const health = JSON.stringify(s.health);
-    const errors = JSON.stringify(s.read_errors);
-    if ($('warning-list').dataset.errors !== errors) for (const e of s.read_errors || []) console.error(e);
-    $('warning-list').dataset.errors = errors; // once per change, not on every poll
+    const errors = JSON.stringify(s.read_errors); // logged once per change, not on every poll
+    if ($('warning-list').dataset.errors !== errors) { $('warning-list').dataset.errors = errors; (s.read_errors || []).forEach((e) => console.error(e)); }
     if ($('warning-list').dataset.key !== health) $('warning-list').replaceChildren(...s.health.map((h) => {
       const li = document.createElement('li');
       li.textContent = h;
