@@ -31,7 +31,7 @@ pub(super) fn state(panel: &Panel) -> io::Result<Value> {
     // a data file that cannot be read is a warning too; its lines are not shown as an empty transcript
     let mut transcript = panel::transcript_json("");
     let errors = transcript["errors"].take();
-    let unreadable = errors.as_array().is_some_and(|e| !e.is_empty());
+    let unreadable = transcript["unreadable"].take();
     health.extend(
         errors
             .as_array()
@@ -46,6 +46,7 @@ pub(super) fn state(panel: &Panel) -> io::Result<Value> {
         "controls": panel::controls_json(&status, false),
         "health": health,
         "unreadable": unreadable,
+        "read_errors": errors,
         "lines": shown,
         "review": review,
         "models": hearing::menu(Path::new("")),

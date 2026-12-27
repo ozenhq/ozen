@@ -298,8 +298,9 @@ fn a_bad_tags_file_is_a_warning_and_the_lines_still_show() {
     let app = App::start(dir.path());
     let v = app.state();
     let health = v["health"].to_string();
-    assert_eq!(v["unreadable"], true);
+    assert_eq!(v["unreadable"], false, "the transcript itself reads fine");
     assert!(health.contains("tags.json could not be read"), "{health}");
+    assert!(!health.contains("line 1 column"), "raw cause: {health}");
     assert_eq!(v["lines"].as_array().expect("lines").len(), 2);
     assert_eq!(v["controls"]["start"]["enabled"], true);
     assert_eq!(text(dir.path(), "tags.json"), "{not json");
@@ -345,7 +346,8 @@ fn a_bad_row_is_left_out_and_counted_among_150_lines() {
     assert_eq!(lines.len(), 150, "every good row shows");
     assert_eq!(lines[0]["id"], "l000");
     assert_eq!(lines[149]["id"], "l149");
-    assert!(health.contains("3 rows could not be read"), "{health}");
+    assert_eq!(v["unreadable"], true);
+    assert!(health.contains("lines.jsonl: lines 11, "), "{health}");
     assert!(!health.contains("being-writt"), "{health}");
 }
 
@@ -378,19 +380,51 @@ fn merge_stops_at_a_bad_local_file_and_writes_nothing() {
 }
 
 #[test]
-fn merge_drops_a_bad_row_and_merges_the_rest() {
-    let other = folder(&[("lines.jsonl", row(1, false))]);
-    let mine = folder(&[("lines.jsonl", row(0, false) + "not json\n")]);
+fn merge_keeps_a_file_with_a_row_it_cannot_parse_and_says_so() {
+    // not JSON, not UTF-8, and a corrupt last line with no newline
+    for bad in [&b"not json\n"[..], b"\xff\xfe\n", b"{\"id\":\"cut"] {
+        let other = folder(&[
+            ("lines.jsonl", row(1, false)),
+            ("tags.json", r#"{"l001":"Dana"}"#.to_string()),
+        ]);
+        let mine = folder(&[]);
+        let lines = [row(0, false).as_bytes(), bad].concat();
+        std::fs::write(mine.path().join("lines.jsonl"), &lines).expect("write");
+        let out = ozen_merge(mine.path(), other.path());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{stderr}");
+        assert!(stderr.contains("lines.jsonl: line 2 "), "{stderr}");
+        assert_eq!(
+            std::fs::read(mine.path().join("lines.jsonl")).expect("read"),
+            lines
+        );
+        assert!(!mine.path().join("tags.json").exists(), "nothing written");
+    }
+}
+
+#[test]
+fn merge_stops_at_one_bad_file_of_the_other_folder() {
+    let other = folder(&[
+        ("lines.jsonl", row(1, false)),
+        ("tags.json", r#"{"l001":"Dana"}"#.to_string()),
+        ("places.json", "{not json".to_string()),
+    ]);
+    let mine = folder(&[]);
     let out = ozen_merge(mine.path(), other.path());
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let merged = text(mine.path(), "lines.jsonl");
-    assert!(
-        merged.contains("l000") && merged.contains("l001"),
-        "{merged}"
-    );
-    assert!(!merged.contains("not json"), "{merged}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("places.json could not be read"), "{stderr}");
+    assert!(!mine.path().join("lines.jsonl").exists());
+    assert!(!mine.path().join("tags.json").exists());
+}
+
+#[test]
+fn merge_names_the_rows_of_the_other_folder_it_cannot_read() {
+    let other = folder(&[("lines.jsonl", row(1, false) + "not json\n")]);
+    let mine = folder(&[]);
+    let out = ozen_merge(mine.path(), other.path());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}");
+    assert!(stdout.contains("lines.jsonl: line 2 "), "{stdout}");
+    assert!(text(mine.path(), "lines.jsonl").contains("l001"));
 }

@@ -2,7 +2,7 @@
 //! (`ozen tag-menu`, src/tag_menu.rs), the lines Review asks about (`ozen unsure`), the control buttons (`ozen controls`) and the
 //! transcript itself with its timeline and footer (`ozen transcript`).
 //! The menu bar app (src/bin/bar) only draws these.
-use crate::error::BadRead;
+use crate::error::{BadRows, ReadAsEmpty, Unshown};
 use crate::fixes::read;
 use crate::ignore::is_ignored;
 use serde_json::{Map, Value, json};
@@ -274,9 +274,8 @@ fn local(t: f64) -> chrono::DateTime<chrono::Local> {
 /// Reads `r` for the panel: a file that cannot be read is named in `errors` (and logged once) and reads as empty.
 fn or_empty<T: Default>(errors: &mut Vec<String>, file: &'static str, r: io::Result<T>) -> T {
     r.unwrap_or_else(|e| {
-        let msg = BadRead(file, e).to_string();
-        crate::crdt::log_once(msg.clone());
-        errors.push(msg);
+        crate::crdt::log_once(ReadAsEmpty(file, e).to_string());
+        errors.push(Unshown(file).to_string());
         T::default()
     })
 }
@@ -291,7 +290,8 @@ fn with_pending(file: &Row, pending: &Row, key: &str) -> Row {
 }
 
 /// `ozen transcript [PENDING]`: see `transcript`. `errors` names each file that cannot be read and each row that
-/// is left out. The first error also goes to `footer`, which the menu bar shows.
+/// is left out. `unreadable` says that lines.jsonl could not be read whole.
+/// The first error and the count of the others go to `footer`, which the menu bar shows.
 pub fn transcript_json(pending: &str) -> Value {
     let pending: Row = serde_json::from_str(pending).unwrap_or_default();
     let mut errors = vec![];
@@ -301,12 +301,11 @@ pub fn transcript_json(pending: &str) -> Value {
         "fixes.json",
         crate::crdt::try_read_map("fixes.json"),
     );
-    let file = or_empty(&mut errors, LINES, crate::crdt::try_read_rows(LINES));
+    let read = crate::crdt::try_read_rows(LINES);
+    let unreadable = read.as_ref().map_or(true, |f| !f.bad.is_empty());
+    let file = or_empty(&mut errors, LINES, read);
     if !file.bad.is_empty() {
-        errors.push(format!(
-            "{LINES}: {} rows could not be read and are left out",
-            file.bad.len()
-        ));
+        errors.push(BadRows(LINES, &file.bad).to_string());
     }
     let junk: BTreeSet<String> = or_empty(&mut errors, JUNK, crate::crdt::try_read_json(JUNK));
     let stats: Row = or_empty(&mut errors, STATS, crate::crdt::try_read_json(STATS));
@@ -341,15 +340,16 @@ pub fn transcript_json(pending: &str) -> Value {
     let progress = crate::sync::progress::read_at(crate::sync::status::now());
     let progress = progress.as_ref().and_then(crate::sync::progress::line);
     // the first error stays in the footer, also while the progress shows
-    let footer: Vec<String> = errors
-        .first()
-        .cloned()
-        .into_iter()
-        .chain(progress)
-        .collect();
+    let first = errors.first().map(|e| match errors.len() {
+        1 => format!("{e} (◕‿◕)"),
+        n => format!("{e} (and {} more) (◕‿◕)", n - 1),
+    });
+    let footer: Vec<String> = first.into_iter().chain(progress).collect();
     if !footer.is_empty() {
         v["footer"] = json!(format!("  {}", footer.join(" · ")));
     }
+    // the transcript itself is missing or partial: an empty list is then not "No transcript yet"
+    v["unreadable"] = json!(unreadable);
     v["errors"] = json!(errors);
     v
 }

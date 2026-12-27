@@ -1,7 +1,8 @@
 //! Reads and writes of ozen's data files (issue #269). A missing file is empty. A file that exists but cannot be
 //! read or parsed is an error: a reader never shows it as empty, and a writer never replaces it. Bad JSONL rows are
-//! left out and logged once. No `crate::` imports: the menu bar app compiles crdt.rs, and this file with it.
+//! left out and logged once. The menu bar app compiles crdt.rs, and this file with it: import only `crate::error`.
 use super::{Row, sorted, stamp, write_atomic};
+use crate::error::{BadRead, ReadAsEmpty};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -13,7 +14,7 @@ use std::sync::Mutex;
 pub fn log_once(msg: String) {
     static SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     if SEEN.lock().is_ok_and(|mut seen| seen.insert(msg.clone())) {
-        eprintln!("ozen: {msg}");
+        eprintln!("ozen: warn: {msg}");
     }
 }
 
@@ -21,7 +22,7 @@ pub fn log_once(msg: String) {
 /// must not use it, or it would replace a file it could not read.
 pub fn lenient<T: Default>(file: &str, r: io::Result<T>) -> T {
     r.unwrap_or_else(|e| {
-        log_once(format!("{file} could not be read, read as empty: {e}"));
+        log_once(ReadAsEmpty(file, e).to_string());
         T::default()
     })
 }
@@ -75,9 +76,8 @@ pub fn edit_map(mut raw: Row, live: &Row) -> Row {
 }
 
 /// Save `live` as the map file at `path` (see `edit_map`). An unreadable file is an error, and nothing is written.
-pub fn write_map(path: &str, live: &Row) -> Result<(), String> {
-    let raw = try_read_json::<Row>(path)
-        .map_err(|e| format!("{path} could not be read, so it is not changed: {e}"))?;
+pub fn write_map(path: &'static str, live: &Row) -> Result<(), String> {
+    let raw = try_read_json::<Row>(path).map_err(|e| BadRead(path, e).to_string())?;
     let raw = edit_map(raw, live);
     write_atomic(
         path,
@@ -85,11 +85,13 @@ pub fn write_map(path: &str, live: &Row) -> Result<(), String> {
     )
 }
 
-/// lines.jsonl's rows, and the 1-based numbers of the lines that are not JSON objects (`bad`).
+/// lines.jsonl's rows, and the 1-based numbers of the lines that are not JSON objects (`bad`), and of an
+/// unterminated last line that is not one (`partial`).
 #[derive(Default)]
 pub struct Jsonl {
     pub rows: Vec<Row>,
     pub bad: Vec<usize>,
+    pub partial: Option<usize>,
 }
 
 /// The rows of JSONL `bytes` of `file` (for the log). Read line by line, so one bad line spoils no other. A
@@ -104,16 +106,16 @@ pub fn rows_of(file: &str, bytes: &[u8]) -> Jsonl {
         match serde_json::from_slice::<Row>(line) {
             Ok(r) => out.rows.push(r),
             Err(_) => {
-                log_once(format!(
-                    "{file} line {}: not a JSON object, left out",
-                    i + 1
-                ));
+                log_once(format!("file={file} line={}: not a JSON object", i + 1));
                 out.bad.push(i + 1);
             }
         }
     }
-    if let Ok(r) = serde_json::from_slice::<Row>(&bytes[whole..]) {
-        out.rows.push(r);
+    let tail = &bytes[whole..];
+    match serde_json::from_slice::<Row>(tail) {
+        Ok(r) => out.rows.push(r),
+        Err(_) if tail.iter().all(u8::is_ascii_whitespace) => {}
+        Err(_) => out.partial = Some(bytes[..whole].iter().filter(|&&b| b == b'\n').count() + 1),
     }
     out
 }
