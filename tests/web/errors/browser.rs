@@ -64,14 +64,14 @@ fn each_failure_shows_its_own_text_and_the_next_poll_clears_it() {
         (
             "a refused request with no reason",
             "() => Promise.resolve(new Response('', { status: 500 }))",
-            "Ozen refused the request and gave no reason.",
-            "No connection",
+            "Ozen refused the request and gave no reason",
+            "Request refused",
         ),
         (
             "a refused request with a reason",
             "() => Promise.resolve(new Response('The speech server is down', { status: 503 }))",
             "The speech server is down.",
-            "No connection",
+            "Request refused",
         ),
         (
             "an answer that is not JSON",
@@ -105,8 +105,8 @@ fn the_page_has_no_marker_left_and_says_not_answering_once() {
     let app = App::start(dir.path());
     let r = send(app.port, "GET", "/", &[], "");
     assert!(
-        !r.body.contains("/*ERRORS_JS*/"),
-        "the script marker is replaced"
+        !r.body.contains("/*ERRORS_JS*/") && !r.body.contains("/*NO_REASON*/"),
+        "the script markers are replaced"
     );
     assert_eq!(
         r.body.matches("Ozen is not answering").count(),

@@ -21,7 +21,7 @@ mod tag;
 mod tray;
 
 const PAGE: &str = include_str!("page.html");
-const ERRORS_JS: &str = include_str!("errors.js"); // the page's error texts, put first in the script
+const ERRORS_JS: &str = include_str!("errors/errors.js"); // the page's error texts, put first in the script
 const TAG_JS: &str = include_str!("tag.js"); // the tag dialog's script, put in the page where its marker is
 const FIX_JS: &str = include_str!("fix/fix.js"); // the fix dialog's script, after the tag dialog's
 const LOCK: &str = ".app.lock"; // held while `ozen app` runs: a second one in this folder is refused
@@ -42,6 +42,7 @@ type Reply = (u16, &'static str, Vec<u8>);
 
 fn page() -> String {
     PAGE.replace("/*ERRORS_JS*/", ERRORS_JS)
+        .replace("/*NO_REASON*/", crate::error::NO_REASON)
         .replace("/*TAG_JS*/", TAG_JS)
         .replace("/*FIX_JS*/", FIX_JS)
         .replace("FIX_TEXT_LIMIT", &fix::TEXT_LIMIT.to_string())

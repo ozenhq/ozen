@@ -187,12 +187,16 @@ pub enum App {
     Fix,
 }
 
-/// The reason in a message when the command gave none: the window where `ozen app` runs shows it.
+/// Where to look when a command or a reply gave no reason. The panel page's texts use it too.
+#[cfg(not(target_os = "macos"))]
+pub const NO_REASON: &str = "the window where `ozen app` runs has the details";
+
+/// The reason in a message when the command gave none.
 #[cfg(not(target_os = "macos"))]
 fn why_of(why: &Option<String>) -> &str {
     why.as_deref()
         .filter(|w| !w.trim().is_empty())
-        .unwrap_or("the window where `ozen app` runs has the details")
+        .unwrap_or(NO_REASON)
 }
 
 #[cfg(not(target_os = "macos"))]

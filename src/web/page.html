@@ -24,7 +24,7 @@ button:disabled { opacity: .55; cursor: default; border-style: dashed; }
 select, input, textarea { width: 100%; max-width: 100%; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 label { display: block; margin: .6rem 0 .2rem; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-#top { position: sticky; top: 0; max-height: 50vh; overflow: auto; background: var(--bg); padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
+#top { position: sticky; top: 0; max-height: 60vh; overflow: auto; background: var(--bg); padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
 .controls { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
 #status { font-size: 1.15rem; font-weight: 600; }
 #warnings:has(li) { border-left: 4px solid var(--warn); padding-left: .75rem; color: var(--warn); }
@@ -40,7 +40,7 @@ details { margin-top: .75rem; }
 summary { cursor: pointer; }
 #lines { list-style: none; margin: 0; padding: 0; }
 #lines .day { font-weight: 700; color: var(--muted); margin: 1rem 0 .25rem; }
-#lines li.line { border-bottom: 1px solid var(--line); padding: .45rem 0; scroll-margin-top: 55vh; } /* clear of the sticky #top */
+#lines li.line { border-bottom: 1px solid var(--line); padding: .45rem 0; scroll-margin-top: 65vh; } /* clear of the sticky #top */
 #lines .meta { font-size: .9rem; color: var(--muted); }
 #lines .meta .speaker { margin-left: .5rem; font-weight: 600; border-color: var(--line); }
 #review { margin-bottom: .75rem; }
@@ -94,9 +94,9 @@ dialog h2 { margin-top: 0; }
   </section>
   <p id="message" role="status"></p>
   <div id="error" role="alert" hidden>
+    <button id="retry" type="button">Retry</button>
     <p id="error-text"></p>
     <p aria-hidden="true">(◕‿◕)</p>
-    <button id="retry" type="button">Retry</button>
   </div>
   </div>
 
@@ -335,18 +335,18 @@ dialog h2 { margin-top: 0; }
       text = await r.text();
       if (!r.ok) {
         console.error('GET /api/state', r.status, text);
-        return fail(text || ERRORS.refused, 'No connection'); // the server's own reason wins
+        return fail(text || ERRORS.refused, STATUS.refused); // the server's own reason wins
       }
     } catch (e) {
       console.error('GET /api/state', e);
-      return fail(ERRORS.net, 'No connection');
+      return fail(ERRORS.net, STATUS.offline);
     }
     let s;
     try { s = JSON.parse(text); } catch (e) {
       console.error('GET /api/state', e);
-      return fail(ERRORS.parse, 'Page error');
+      return fail(ERRORS.parse, STATUS.page);
     }
-    try { show(s); } catch (e) { console.error('show', e); fail(ERRORS.render, 'Page error'); }
+    try { show(s); } catch (e) { console.error('show', e); fail(ERRORS.render, STATUS.page); }
   };
 
   // The command answers {ok, message}. A failed command keeps the state the page showed before.

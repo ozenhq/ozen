@@ -182,11 +182,11 @@
     let list;
     try { list = JSON.parse(body); } catch (e) {
       console.error('GET /api/menu', e);
-      return note(ERRORS.parse, true);
+      return note(ERRORS.tagParse, true);
     }
     try { showMenu(list, id); } catch (e) {
       console.error('menu', e);
-      return note(ERRORS.render, true);
+      return note(ERRORS.tagRender, true);
     }
     note('');
     $('tag-menu').querySelector('button')?.focus();
