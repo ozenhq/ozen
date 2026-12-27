@@ -1,5 +1,5 @@
 # Does ozen record and transcribe on Windows? Runs the published zip against virtual audio devices.
-# Default output = Scream (what the computer plays), default input = VB-CABLE's output end (the "microphone").
+# Default output = a second VB-Audio device (what the computer plays), default input = VB-CABLE's output end (the "microphone").
 name: Windows audio e2e
 on:
   push:
@@ -31,17 +31,19 @@ jobs:
           }
           Set-Location $env:RUNNER_TEMP
           Get-Pinned 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip' 'bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90' vbcable.zip
-          Get-Pinned 'https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip' 'fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520' scream.zip
+          Get-Pinned 'https://download.vb-audio.com/Download_CABLE/HiFiCableAsioBridgeSetup_v1007.zip' '3ecf204bfd8579d36bb918f9856eb1eaddd49c75146f5e8a8f59dcb8375ae89a' hifi.zip
+          Get-Pinned 'https://download.vb-audio.com/Download_CABLE/VoicemeeterSetup_v1122.zip' '4d63bfe2a5eaea8ccf6ea8abe27c053c05689ccc11bf365130c6b246973ba4fa' voicemeeter.zip
           Get-Pinned 'https://www.powershellgallery.com/api/v2/package/AudioDeviceCmdlets/3.1.0.2' 'f4911b867c01fd6b391c51024131007598a81782a7b9d3ae77d6e266d5780dac' audiocmd.zip
-          foreach ($n in 'vbcable', 'scream', 'audiocmd') { Expand-Archive "$n.zip" $n -Force }
+          foreach ($n in 'vbcable', 'hifi', 'voicemeeter', 'audiocmd') { Expand-Archive "$n.zip" $n -Force }
 
       - name: Install the virtual audio devices
         shell: pwsh
+        timeout-minutes: 10
         run: |
           Set-Location $env:RUNNER_TEMP
           Get-ComputerInfo OsName, OsVersion, OsBuildNumber, CsNumberOfLogicalProcessors, CsTotalPhysicalMemory | Format-List
           # Trust the drivers' publishers, or the install asks a question nobody can answer
-          foreach ($f in 'vbcable\vbaudio_cable64_win10.sys', 'scream\Install\driver\x64\Scream.sys') {
+          foreach ($f in 'vbcable\vbaudio_cable64_win10.sys', 'vbcable\vbaudio_cable64_win7.sys') {
             $cert = (Get-AuthenticodeSignature $f).SignerCertificate
             Write-Host "$f signed by $($cert.Subject)"
             $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
@@ -49,9 +51,18 @@ jobs:
           }
           # Without this, VB-CABLE's own loopback is silent (LABSN/sound-ci-helpers 19599c3)
           reg add HKLM\SOFTWARE\VB-Audio\Cable /v VBAudioCableWDM_LoopBack /t REG_DWORD /d 1 /f
-          $devcon = 'scream\Install\helpers\devcon-x64.exe'
-          & $devcon install vbcable\vbMmeCable64_win10.inf VBAudioVACWDM
-          & $devcon install scream\Install\driver\x64\Scream.inf *Scream
+          # The vendor's silent installers; killed after 90 s in case one opens a window
+          function Install-Silently($exe) {
+            $path = (Resolve-Path $exe).Path
+            $p = Start-Process $path '-i -h' -PassThru -WorkingDirectory (Split-Path $path)
+            if ($p.WaitForExit(90000)) { Write-Host "$exe exit $($p.ExitCode)" } else { Write-Host "$exe hangs, killed"; $p.Kill($true) }
+          }
+          Install-Silently vbcable\VBCABLE_Setup_x64.exe
+          Install-Silently hifi\HiFiCableAsioBridgeSetup.exe
+          if (-not (Get-PnpDevice -Class MEDIA -Status OK -ErrorAction SilentlyContinue | Where-Object FriendlyName -like '*Hi-Fi*')) {
+            Write-Host 'no working Hi-Fi Cable, installing Voicemeeter'
+            Install-Silently voicemeeter\voicemeetersetup.exe
+          }
           # Desktop apps may use the microphone
           foreach ($k in 'HKCU:', 'HKLM:') {
             $p = "$k\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
@@ -68,9 +79,9 @@ jobs:
           Get-Service Audiosrv, AudioEndpointBuilder | Format-Table
           Import-Module .\audiocmd\AudioDeviceCmdlets.psd1
           Get-AudioDevice -List | Format-Table Index, Default, DefaultCommunication, Type, Name
-          $out = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Playback' -and $_.Name -like '*Scream*' } | Select-Object -First 1
-          $in = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Recording' -and $_.Name -like '*CABLE Output*' } | Select-Object -First 1
-          if (-not $out) { throw 'no Scream playback device' }
+          $out = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Playback' -and $_.Name -match '^(Hi-Fi Cable|Voicemeeter) Input' } | Select-Object -First 1
+          $in = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Recording' -and $_.Name -like 'CABLE Output*' } | Select-Object -First 1
+          if (-not $out) { throw 'no second playback device' }
           if (-not $in) { throw 'no VB-CABLE recording device' }
           Set-AudioDevice -Index $out.Index | Out-Null
           Set-AudioDevice -Index $in.Index | Out-Null
