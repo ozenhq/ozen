@@ -90,7 +90,13 @@ pub fn run() {
             return; // Quit: the process ends with main
         }
     }
-    serving.join().unwrap_or_else(|e| stop(&log::crash(&*e)));
+    serving.join().unwrap_or_else(|e| {
+        let why = log::crash(&*e);
+        #[cfg(windows)]
+        tray::fatal(&why); // the terminal may be closed: a box shows the crash
+        #[cfg(not(windows))]
+        stop(&why);
+    });
 }
 
 fn stop(e: &error::App) -> ! {
