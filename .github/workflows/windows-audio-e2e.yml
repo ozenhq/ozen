@@ -115,7 +115,7 @@ jobs:
           "$env:LOCALAPPDATA\Microsoft\WinGet\Links" >> $env:GITHUB_PATH
           (Get-Command ffmpeg).Source
           ffmpeg -version | Select-Object -First 1
-          python -m pip install --only-binary :all: sounddevice==0.5.6 numpy
+          python -m pip install --only-binary :all: sounddevice==0.5.6 numpy==2.5.5
           exit $LASTEXITCODE
 
       - name: Make the speech
