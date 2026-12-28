@@ -79,7 +79,7 @@ pub fn run() {
     let watch = move || drop(thread::spawn(move || mode::watch(&watcher.auto, &woken)));
     #[cfg(not(windows))]
     watch();
-    let serving = thread::spawn(move || serve(server, &panel));
+    let serving = thread::spawn(move || log::serving(move || serve(server, &panel)));
     #[cfg(windows)]
     {
         let open = std::env::var_os("OZEN_NO_BROWSER")
@@ -90,7 +90,7 @@ pub fn run() {
             return; // Quit: the process ends with main
         }
     }
-    serving.join().unwrap_or_else(|e| log::crashed(&*e));
+    let _ = serving.join(); // the serving thread ends the process itself when it stops
 }
 
 fn stop(e: &error::App) -> ! {
@@ -114,9 +114,9 @@ fn lock() -> File {
     }
 }
 
-fn serve(server: Server, panel: &Arc<Panel>) {
-    for req in server.incoming_requests() {
-        let panel = panel.clone();
+fn serve(server: Server, panel: &Arc<Panel>) -> io::Result<std::convert::Infallible> {
+    loop {
+        let (req, panel) = (server.recv()?, panel.clone());
         // one thread per request: a slow command must not hold up /api/state
         thread::spawn(move || answer(req, &panel));
     }

@@ -113,7 +113,7 @@ pub enum App {
     /// The tray failed (its error), and the panel keeps serving.
     #[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon
     StillRuns(NoTray),
-    /// The thread that serves the panel panicked (its message): nothing answers on the address now.
+    /// The thread that serves the panel ended: it panicked (its message), or accepting connections failed (its error). Nothing answers on the address now.
     ServingStopped(String),
     /// (the status code, the cause)
     ReplyNotSent(u16, std::io::Error),
