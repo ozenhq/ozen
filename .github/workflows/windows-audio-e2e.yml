@@ -54,12 +54,14 @@ jobs:
         run: |
           Set-Location $env:RUNNER_TEMP
           Get-ComputerInfo OsName, OsVersion, OsBuildNumber, CsNumberOfLogicalProcessors, CsTotalPhysicalMemory | Format-List
-          # Trust the drivers' publishers, or the install asks a question nobody can answer
-          $f = 'vbcable\vbaudio_cable64_win10.sys'
-          $cert = (Get-AuthenticodeSignature $f).SignerCertificate
-          Write-Host "$f signed by $($cert.Subject)"
-          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-          $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
+          # Trust the drivers' publishers, or the install asks a question nobody can answer.
+          # Hi-Fi Cable needs the older certificate, which VB-CABLE's Windows 7 driver also has: without it, its installer hangs.
+          foreach ($f in 'vbcable\vbaudio_cable64_win10.sys', 'vbcable\vbaudio_cable64_win7.sys') {
+            $cert = (Get-AuthenticodeSignature $f).SignerCertificate
+            Write-Host "$f signed by $($cert.Subject)"
+            $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+            $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
+          }
           # Without this, VB-CABLE's own loopback is silent (LABSN/sound-ci-helpers 19599c3)
           reg add HKLM\SOFTWARE\VB-Audio\Cable /v VBAudioCableWDM_LoopBack /t REG_DWORD /d 1 /f
           # The vendor's silent installers; killed after 90 s in case one opens a window
