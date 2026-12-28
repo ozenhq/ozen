@@ -20,8 +20,17 @@ fn line(level: &str, what: impl Display) {
     let _ = writeln!(io::stderr(), "ozen app: {level}: {what}");
 }
 
+/// Ends `ozen app` after the serving thread panicked. On Windows a box shows it: the terminal may be closed.
+pub(super) fn crashed(payload: &(dyn Any + Send)) -> ! {
+    let why = crash(payload);
+    #[cfg(windows)]
+    super::tray::fatal(&why);
+    #[cfg(not(windows))]
+    super::stop(&why);
+}
+
 /// The error for a serving thread that panicked, with the message that `JoinHandle::join` returned.
-pub(super) fn crash(payload: &(dyn Any + Send)) -> App {
+fn crash(payload: &(dyn Any + Send)) -> App {
     let text = payload.downcast_ref::<String>().map(String::as_str);
     let text = text.or_else(|| payload.downcast_ref::<&str>().copied());
     App::ServingStopped(text.unwrap_or("no message").to_string())
