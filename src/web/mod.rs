@@ -90,7 +90,7 @@ pub fn run() {
             return; // Quit: the process ends with main
         }
     }
-    let _ = serving.join();
+    serving.join().unwrap_or_else(|e| stop(&log::crash(&*e)));
 }
 
 fn stop(e: &error::App) -> ! {

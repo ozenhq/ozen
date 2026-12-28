@@ -1,4 +1,6 @@
 //! The panel's log lines on stderr: `ozen app: <level>: <what>`.
+use crate::error::App;
+use std::any::Any;
 use std::fmt::Display;
 use std::io::{self, Write};
 
@@ -16,4 +18,29 @@ pub(super) fn warn(what: impl Display) {
 fn line(level: &str, what: impl Display) {
     // the line has nowhere else to go when stderr is closed
     let _ = writeln!(io::stderr(), "ozen app: {level}: {what}");
+}
+
+/// The error for a serving thread that panicked, with the message that `JoinHandle::join` returned.
+pub(super) fn crash(payload: &(dyn Any + Send)) -> App {
+    let text = payload.downcast_ref::<String>().map(String::as_str);
+    let text = text.or_else(|| payload.downcast_ref::<&str>().copied());
+    App::ServingStopped(text.unwrap_or("no message").to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::crash;
+    use std::panic::panic_any;
+    use std::thread;
+
+    #[test]
+    fn a_joined_panic_keeps_its_cause() {
+        let text = |f: fn()| crash(&*thread::spawn(f).join().unwrap_err()).to_string();
+        assert_eq!(
+            text(|| panic!("plain")),
+            "ozen app stopped: the panel crashed (plain). Run it again"
+        );
+        assert!(text(|| panic_any("no threads".to_string())).contains("(no threads)"));
+        assert!(text(|| panic_any(7)).contains("(no message)"));
+    }
 }

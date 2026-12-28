@@ -113,6 +113,8 @@ pub enum App {
     /// The tray failed (its error), and the panel keeps serving.
     #[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon
     StillRuns(NoTray),
+    /// The thread that serves the panel panicked (its message): nothing answers on the address now.
+    ServingStopped(String),
     /// (the status code, the cause)
     ReplyNotSent(u16, std::io::Error),
     /// ShellExecuteW's code. Never the URL: it holds the token.
@@ -199,6 +201,7 @@ impl fmt::Display for App {
                 "ozen app stopped: its address was not written ({e}). Run it again with its output open"
             ),
             Self::StillRuns(cause) => write!(f, "{cause}; the panel still runs"),
+            Self::ServingStopped(why) => write!(f, "ozen app stopped: the panel crashed ({why}). Run it again"),
             Self::ReplyNotSent(code, e) => write!(f, "the reply with status {code} was not sent: {e}"),
             #[cfg(windows)]
             Self::NoBrowser(code) => write!(f, "could not open the browser (code {code})"),
