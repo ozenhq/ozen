@@ -173,6 +173,11 @@ fn answer_next_post(tab: &Tab, path: &str, status: u16, body: &str) {
 
 /// Clicks a record mode that is not checked: the page sends the change.
 fn click_other_mode(tab: &Tab) {
+    wait_for(
+        tab,
+        "the mode choice to be enabled",
+        "!document.getElementById('mode-set').disabled",
+    );
     eval(
         tab,
         "[...document.querySelectorAll('input[name=mode]')].find(r => !r.checked).click()",
@@ -212,6 +217,16 @@ fn an_unreadable_2xx_reply_is_not_shown_as_server_text() {
         false
     );
 
+    // A command answers 200 with JSON that is not {ok, message}: the same sentence, not "Ozen is not answering".
+    answer_next_post(&tab, "/api/mode", 200, "null");
+    eval(&tab, "document.getElementById('message').textContent = ''");
+    click_other_mode(&tab);
+    wait_for(
+        &tab,
+        "the page's sentence for a null reply",
+        &format!("document.getElementById('message').textContent.startsWith('{unread}')"),
+    );
+
     // A command refused with plain text: the server's text, with "Not done:".
     answer_next_post(&tab, "/api/mode", 409, "Ozen is busy.");
     click_other_mode(&tab);
@@ -235,7 +250,9 @@ fn an_unreadable_2xx_reply_is_not_shown_as_server_text() {
     wait_for(
         &tab,
         "the page's sentence in the dialog",
-        &format!("document.getElementById('tag-state').textContent.startsWith('{unread}')"),
+        &format!(
+            "document.getElementById('tag-state').textContent.startsWith('{unread} Your change may be saved')"
+        ),
     );
     assert_eq!(eval(&tab, "document.getElementById('tag').open"), true);
 
@@ -258,7 +275,7 @@ fn an_unreadable_2xx_reply_is_not_shown_as_server_text() {
         &tab,
         "the page's sentence after the dialog closed",
         &format!(
-            "(m => m.startsWith('{unread}') && m.endsWith('(◕‿◕)'))(document.getElementById('message').textContent)"
+            "(m => m.startsWith('{unread} Your change may be saved') && m.endsWith('(◕‿◕)'))(document.getElementById('message').textContent)"
         ),
     );
 }
