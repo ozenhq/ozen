@@ -36,7 +36,7 @@ pub(super) fn serving(serve: impl FnOnce() -> io::Result<Infallible>) -> ! {
 fn ended(outcome: Result<io::Result<Infallible>, Box<dyn Any + Send>>) -> App {
     match outcome {
         Err(payload) => crash(&*payload),
-        Ok(Err(e)) => App::ServingStopped(e.to_string()),
+        Ok(Err(e)) => App::NotAccepting(e),
         Ok(Ok(never)) => match never {},
     }
 }
@@ -60,7 +60,7 @@ mod tests {
         let text = |f: fn()| ended(Err(thread::spawn(f).join().unwrap_err())).to_string();
         assert_eq!(
             text(|| panic!("plain")),
-            "ozen app stopped: the panel crashed (plain). Run it again"
+            "ozen app stopped: the panel crashed (plain). A recording may still run: `ozen stop` ends it. Run `ozen app` again"
         );
         assert!(text(|| panic_any("no threads".to_string())).contains("(no threads)"));
         assert!(text(|| panic_any(7)).contains("(no message)"));
@@ -69,6 +69,9 @@ mod tests {
     #[test]
     fn an_accept_error_keeps_its_cause() {
         let text = ended(Ok(Err(io::Error::other("too many open files")))).to_string();
-        assert!(text.contains("(too many open files)"), "{text}");
+        assert_eq!(
+            text,
+            "ozen app stopped: it cannot accept connections: too many open files. A recording may still run: `ozen stop` ends it. Run `ozen app` again"
+        );
     }
 }

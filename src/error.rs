@@ -113,8 +113,10 @@ pub enum App {
     /// The tray failed (its error), and the panel keeps serving.
     #[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon
     StillRuns(NoTray),
-    /// The thread that serves the panel ended: it panicked (its message), or accepting connections failed (its error). Nothing answers on the address now.
+    /// The thread that serves the panel panicked (its message). Nothing answers on the address now.
     ServingStopped(String),
+    /// Accepting connections failed, so nothing answers on the address now.
+    NotAccepting(std::io::Error),
     /// (the status code, the cause)
     ReplyNotSent(u16, std::io::Error),
     /// ShellExecuteW's code. Never the URL: it holds the token.
@@ -167,6 +169,9 @@ pub enum App {
 
 #[cfg(not(target_os = "macos"))]
 pub const NO_REASON: &str = "the window where `ozen app` runs has the details"; // the panel page uses it too
+// The recorder is a detached process: it can run on after `ozen app` ends.
+#[cfg(not(target_os = "macos"))]
+const STILL_RECORDS: &str = "A recording may still run: `ozen stop` ends it. Run `ozen app` again";
 #[cfg(not(target_os = "macos"))]
 fn why_of(why: &Option<String>) -> &str {
     why.as_deref()
@@ -201,7 +206,13 @@ impl fmt::Display for App {
                 "ozen app stopped: its address was not written ({e}). Run it again with its output open"
             ),
             Self::StillRuns(cause) => write!(f, "{cause}; the panel still runs"),
-            Self::ServingStopped(why) => write!(f, "ozen app stopped: the panel crashed ({why}). Run it again"),
+            Self::ServingStopped(why) => {
+                write!(f, "ozen app stopped: the panel crashed ({why}). {STILL_RECORDS}")
+            }
+            Self::NotAccepting(e) => write!(
+                f,
+                "ozen app stopped: it cannot accept connections: {e}. {STILL_RECORDS}"
+            ),
             Self::ReplyNotSent(code, e) => write!(f, "the reply with status {code} was not sent: {e}"),
             #[cfg(windows)]
             Self::NoBrowser(code) => write!(f, "could not open the browser (code {code})"),
