@@ -10,7 +10,7 @@ const ERRORS = {
   reply: 'Ozen sent an answer that this page cannot read. Check the state shown, then try again.',
   command: 'The command failed with no reason: ' + NO_REASON + '.',
   tag: 'The tag did not change and no reason came: ' + NO_REASON + '.',
-  tagReply: 'Ozen sent an answer that this page cannot read. The tag may be saved: check the line in the transcript before you try again.',
+  tagReply: 'Ozen sent an answer that this page cannot read. Your change may be saved: check the line in the transcript before you try again.',
   tagParse: 'Ozen sent an answer that this page cannot read. Close this box and open the line again. If it fails again, restart `ozen app` and open the new address.',
   tagRender: 'The page failed to show the choices. Close this box and open the line again. If it fails again, restart `ozen app` and open the new address.',
   fix: 'The text did not change and no reason came: ' + NO_REASON + '.',
