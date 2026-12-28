@@ -165,6 +165,10 @@ pub enum App {
     FixesFile,
     /// `ozen fix` did not finish. The cause goes to the terminal.
     Fix,
+    /// The health check thread panicked: the panel shows the other checks.
+    HealthPanic,
+    /// A child `ozen` command failed: its message (the cause) is the text.
+    ChildFailed(String),
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -226,7 +230,7 @@ impl fmt::Display for App {
             Self::BadModel => f.write_str(
                 "Ozen did not understand that model choice: pick a listed model, or an http(s) URL",
             ),
-            Self::ModelName => f.write_str("the model name must be one word"),
+            Self::ModelName => fmt::Display::fmt(&BadServer::ModelName, f),
             Self::BadId => {
                 f.write_str(
                     "Ozen does not show this line: it may have been deleted or hidden. Pick a line in the transcript again",
@@ -282,6 +286,8 @@ impl fmt::Display for App {
                 f,
                 "Fixing the text did not finish: check the line in the transcript, then save it again; {NO_REASON}"
             ),
+            Self::HealthPanic => f.write_str("the health check panicked"),
+            Self::ChildFailed(why) => f.write_str(why),
         }
     }
 }
