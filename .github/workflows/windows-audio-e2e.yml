@@ -141,10 +141,9 @@ jobs:
           Get-ChildItem $dir | Format-Table Name, Length
 
       - name: Record and transcribe
-        id: test
         shell: python
         run: |
-          import glob, http.server, json, os, re, shutil, subprocess, sys, threading, time, urllib.request, wave
+          import glob, http.server, json, os, re, subprocess, sys, threading, time, urllib.request, wave
           import numpy as np
           import sounddevice as sd
 
@@ -388,7 +387,6 @@ jobs:
           if url:
               say("panel state:", panel())
           check("(b) the panel answers", bool(url))
-          loads = read("start.log").count("transcribing ")
           chrome = next(p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe") if os.path.exists(p))
           subprocess.Popen([chrome, "--user-data-dir=" + os.path.join(TEMP, "chrome"), "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream", "http://localhost:8123/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
           check("Chrome holds the microphone", wait_until("Chrome has the mic", lambda: "mic" in seen, 60))
