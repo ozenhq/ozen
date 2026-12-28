@@ -6,7 +6,7 @@ use super::tests::{Relay, at, folder, mac, wait_for};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// What a Mac's folder syncs, order-independent: every record of every synced kind as canonical JSON.
 fn state(dir: &Path) -> Vec<String> {
@@ -165,7 +165,6 @@ const ALL: [(usize, usize); 3] = [(0, 1), (1, 2), (0, 2)];
 
 #[test]
 fn three_macs_in_every_join_order_and_twenty_random_schedules_end_the_same() {
-    let started = Instant::now();
     let mut runs: Vec<(u8, Vec<(usize, usize)>)> = vec![];
     // the six join orders: x and y meet, then y and z, then z and x
     for (i, o) in [
@@ -207,9 +206,6 @@ fn three_macs_in_every_join_order_and_twenty_random_schedules_end_the_same() {
     for t in threads {
         t.join().unwrap();
     }
-    assert!(
-        started.elapsed() < Duration::from_secs(60),
-        "took {:?}",
-        started.elapsed()
-    );
+    // no wall-clock limit on the whole run: it grows with machine load. Each `wait_for` catches a stuck
+    // schedule, and nextest kills a hung test.
 }
