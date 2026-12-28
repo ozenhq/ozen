@@ -1,7 +1,8 @@
 //! The Windows tray icon: a state icon, the menu, and the Win32 loop that keeps both current. Windows only.
 //! A background thread polls the CLI. The loop on the main thread applies the latest state on a timer, because
 //! the menu items belong to that thread. Commands run on their own threads, never on the loop.
-use super::{log, ozen_run, read};
+use super::cli::read;
+use super::{log, ozen_run};
 use crate::error::{self, NoTray};
 use crate::panel;
 use serde_json::Value;

@@ -90,6 +90,11 @@ mod bad_server;
 #[allow(unused_imports)] // the stubs that include this module use only `Unsupported`
 pub(crate) use bad_server::{BadServer, redact};
 
+#[path = "error/data_file.rs"]
+mod data_file;
+#[allow(unused_imports)] // the stubs that include this module read no data files
+pub(crate) use data_file::{BadRead, BadRows, ReadAsEmpty, UnmergedRows, Unshown};
+
 /// Where the panel address can be used when it was not written: the tray icon, the browser, or nowhere.
 #[cfg(not(target_os = "macos"))]
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows opens a tray icon or a browser

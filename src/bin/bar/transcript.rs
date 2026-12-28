@@ -74,7 +74,11 @@ pub fn render(
         let grey = NSColor::secondaryLabelColor();
         append(
             &out,
-            "No transcript yet. Press Start.",
+            if view["unreadable"] == true {
+                "The transcript could not be read. See the note below."
+            } else {
+                "No transcript yet. Press Start."
+            },
             &attrs(&[(k_color, &grey)]),
         );
     }

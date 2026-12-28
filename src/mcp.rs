@@ -2,6 +2,7 @@
 //!
 //! Edits ozen already knows how to make (fix, tag, retrain, start/stop) run this binary as a subprocess:
 //! their side effects stay in one place and their prints never land in the protocol stream on stdout.
+use crate::error::BadRead;
 use crate::fixes::read;
 use crate::meetings;
 use crate::places;
@@ -197,11 +198,12 @@ fn delete(ids: &[String]) -> Reply {
     if !unknown.is_empty() {
         return Err(format!("no lines {unknown:?}; nothing deleted"));
     }
-    let fixes = crate::crdt::read_map(FIXES);
+    // both read before anything changes: a file that cannot be read stops the delete (issue #269)
+    let fixes = crate::crdt::try_read_map(FIXES).map_err(|e| BadRead(FIXES, e).to_string())?;
+    let tags = crate::crdt::try_read_map(TAGS).map_err(|e| BadRead(TAGS, e).to_string())?;
     for id in ids.iter().filter(|id| fixes.contains_key(*id)) {
         ozen(&["fix", id, ""])?; // while the line still exists: fix looks it up
     }
-    let tags = crate::crdt::read_map(TAGS);
     let tagged: Vec<String> = ids
         .iter()
         .filter(|id| {

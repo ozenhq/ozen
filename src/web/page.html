@@ -29,7 +29,7 @@ label { display: block; margin: .6rem 0 .2rem; }
 #status { font-size: 1.15rem; font-weight: 600; }
 #warnings:has(li) { border-left: 4px solid var(--warn); padding-left: .75rem; color: var(--warn); }
 #warnings h2 { font-size: 1rem; margin: 0 0 .25rem; }
-#warnings:not(:has(li)) h2 { display: none; }
+#warnings:not(:has(li)) h2, #warnings:not(:has(li)) > p { display: none; }
 #warnings ul { margin: .25rem 0; padding-left: 1.2rem; }
 #message:not(:empty) { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; }
 #error { border: 2px solid var(--err); border-radius: 6px; padding: .75rem; color: var(--err); }
@@ -87,10 +87,6 @@ dialog h2 { margin-top: 0; }
   </fieldset>
   <p id="meeting" hidden></p>
   <p id="status" role="status" aria-busy="true">Loading</p>
-  <section id="warnings" aria-label="Warnings" aria-live="polite">
-    <h2>Warnings</h2>
-    <ul id="warning-list"></ul>
-  </section>
   <p id="message" role="status"></p>
   <div id="error" role="alert" hidden>
     <button id="retry" type="button">Retry</button>
@@ -98,6 +94,9 @@ dialog h2 { margin-top: 0; }
     <p aria-hidden="true">(◕‿◕)</p>
   </div>
   </div>
+  <section id="warnings" aria-label="Warnings" aria-live="polite">
+    <h2>Warnings</h2><ul id="warning-list"></ul>
+    <p aria-hidden="true">(◕‿◕)</p></section>
 
   <section aria-labelledby="model-h">
     <h2 id="model-h">Model</h2>
@@ -235,7 +234,8 @@ dialog h2 { margin-top: 0; }
 
   // Brings the list to the server's rows: moves and redraws only what differs, drops what left, and follows the
   // newest line while the person is at the bottom.
-  const lines = (rows) => {
+  // `unreadable`: lines.jsonl could not be read whole, so an empty list is not "No transcript yet" (see Warnings)
+  const lines = (rows, unreadable) => {
     const list = $('lines');
     const root = document.documentElement;
     const atEnd = first || window.innerHeight + window.scrollY >= root.scrollHeight - 40;
@@ -270,6 +270,7 @@ dialog h2 { margin-top: 0; }
     });
     while (list.children.length > want.length) list.lastChild.remove();
     for (const id of shown.keys()) if (!ids.has(id)) shown.delete(id);
+    $('empty').textContent = unreadable ? 'The transcript could not be read. See Warnings.' : 'No transcript yet. Press Start.';
     $('empty').hidden = rows.length > 0;
     if (atEnd && rows.length) window.scrollTo(0, root.scrollHeight);
     // announce only what comes after the first render
@@ -286,6 +287,8 @@ dialog h2 { margin-top: 0; }
     buttons(s.controls);
     auto(s.auto);
     const health = JSON.stringify(s.health);
+    const errors = JSON.stringify(s.read_errors); // logged once per change, not on every poll
+    if ($('warning-list').dataset.errors !== errors) { $('warning-list').dataset.errors = errors; (s.read_errors || []).forEach((e) => console.error(e)); }
     if ($('warning-list').dataset.key !== health) $('warning-list').replaceChildren(...s.health.map((h) => {
       const li = document.createElement('li');
       li.textContent = h;
@@ -308,7 +311,7 @@ dialog h2 { margin-top: 0; }
     }
     $('model').disabled = false;
     $('use-model').disabled = pending.has('model');
-    lines(s.lines);
+    lines(s.lines, s.unreadable);
   };
 
   // The status region is announced on change only.

@@ -125,6 +125,17 @@ fn a_missing_folder_errors_and_writes_nothing() {
 }
 
 #[test]
+fn one_bad_small_file_does_not_empty_what_a_reader_gets() {
+    let d = folder(&[
+        (TAGS, json!({"1": "Dana"})),
+        (places::FILE, json!("{not json")),
+    ]);
+    let s = read_synced(&format!("{}/", d.path().display()));
+    assert_eq!(s.tags["1"], "Dana");
+    assert!(s.places.is_empty());
+}
+
+#[test]
 fn no_temp_file_survives_a_merge() {
     let (x, y) = (a(), b());
     merge(x.path(), y.path()).unwrap();

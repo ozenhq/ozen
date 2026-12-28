@@ -5,10 +5,12 @@
 //! spells them right, and a correction made `LEARN.repeat` times is applied to new lines automatically.
 //! Each fix also keeps its chunk audio (fixes/) with the right text, for fine-tuning a model later.
 use crate::clips::chunk_of;
+use crate::error::BadRead;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use similar::{Algorithm, DiffTag, capture_diff_slices};
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -33,11 +35,9 @@ pub const LEARN: Learn = Learn {
 
 pub static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\w+(?:['"״׳]\w+)*"#).unwrap()); // ג'ירה, צה"ל stay whole
 
+/// The JSON object at `path`, empty when it is missing or fails (logged once): for readers that only show data.
 pub(crate) fn read(path: &str) -> Map<String, Value> {
-    fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    crate::crdt::lenient(path, crate::crdt::try_read_json(path))
 }
 
 /// Replaces the file whole (`write_atomic`): the transcriber reads learned.json while sync relearns.
@@ -46,14 +46,19 @@ pub(crate) fn write(path: &str, v: &Value) {
     crate::crdt::write_atomic(path, json.as_bytes()).unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// Transcript lines in file order (only lines with a voiceprint, like src/train.rs).
-pub(crate) fn lines() -> Vec<Map<String, Value>> {
-    fs::read_to_string(LINES)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Map<String, Value>>(l).ok())
+/// Transcript lines in file order (only lines with a voiceprint, like src/train.rs); an error when lines.jsonl
+/// cannot be read.
+pub(crate) fn try_lines() -> io::Result<Vec<Map<String, Value>>> {
+    let rows = crate::crdt::try_read_rows(LINES)?.rows;
+    Ok(rows
+        .into_iter()
         .filter(|r| r.get("e").is_some_and(|e| !e.is_null()))
-        .collect()
+        .collect())
+}
+
+/// `try_lines`, with no lines when lines.jsonl cannot be read (logged once): for readers that only show data.
+pub(crate) fn lines() -> Vec<Map<String, Value>> {
+    crate::crdt::lenient(LINES, try_lines())
 }
 
 /// Whisper's own text, before automatic corrections (the transcriber keeps it as "heard" when they changed it).
@@ -122,12 +127,12 @@ pub fn rules(pairs: &[(&str, &str)], cfg: Learn) -> Value {
 }
 
 pub fn fix(id: &str, text: &str) -> Result<(), String> {
-    let all = lines();
+    let all = try_lines().map_err(|e| BadRead(LINES, e).to_string())?;
     let line = all
         .iter()
         .find(|r| str_of(r, "id") == id)
         .ok_or(format!("no line {id}"))?;
-    let mut fixes = crate::crdt::read_map(FIXES);
+    let mut fixes = crate::crdt::try_read_map(FIXES).map_err(|e| BadRead(FIXES, e).to_string())?;
     if !text.is_empty() && text != str_of(line, "text") {
         fixes.insert(id.into(), json!(text));
         // recent/ rotates: keep the audio while it's still there
@@ -148,10 +153,11 @@ pub fn fix(id: &str, text: &str) -> Result<(), String> {
     relearn()
 }
 
-/// Rebuild learned.json (and the fixes' audio dataset) from fixes.json; prints a summary.
+/// Rebuild learned.json (and the fixes' audio dataset) from fixes.json; prints a summary. A file that cannot be
+/// read stops it before anything is written.
 pub fn relearn() -> Result<(), String> {
-    let all = lines();
-    let fixes = crate::crdt::read_map(FIXES);
+    let all = try_lines().map_err(|e| BadRead(LINES, e).to_string())?;
+    let fixes = crate::crdt::try_read_map(FIXES).map_err(|e| BadRead(FIXES, e).to_string())?;
     let by_id = |s: &str| all.iter().find(|r| str_of(r, "id") == s);
     // Learn from what Whisper heard, before automatic corrections: undoing a wrong one then just cancels it.
     let pairs: Vec<(&str, &str)> = fixes
