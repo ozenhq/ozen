@@ -59,10 +59,9 @@ impl Coalesced {
                 eprintln!("sync: relearn: {e}");
             }
             let exe = std::env::current_exe().unwrap_or_else(|_| "ozen".into());
-            match std::process::Command::new(exe).arg("retrain").status() {
-                Ok(s) if s.success() => {}
-                Ok(s) => eprintln!("sync: ozen retrain exited with {s}"),
-                Err(e) => eprintln!("sync: ozen retrain: {e}"),
+            let ran = std::process::Command::new(exe).arg("retrain").status();
+            if let Err(e) = crate::retrain_error::RetrainError::from_child(ran) {
+                eprintln!("sync: {e}");
             }
         })
     }

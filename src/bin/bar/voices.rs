@@ -99,14 +99,15 @@ impl App {
             w.center();
             *iv.voices_window.borrow_mut() = Some(w);
         }
-        self.load_voices(None);
+        self.load_voices(None, false);
         NSApplication::sharedApplication(mtm).activate();
         if let Some(w) = iv.voices_window.borrow().as_ref() {
             w.makeKeyAndOrderFront(None);
         }
     }
 
-    pub fn load_voices(&self, note: Option<String>) {
+    /// `retry`: the note is a failed retrain's, shown with a Retry button.
+    pub fn load_voices(&self, note: Option<String>, retry: bool) {
         cli::run(&["voices"], move |out, err, code| {
             crate::APP.with(|a| {
                 let app = a.get().unwrap();
@@ -114,16 +115,16 @@ impl App {
                     .ok()
                     .and_then(|v| v.as_array().cloned())
                     .unwrap_or_default();
-                app.build_voices(if code == 0 {
-                    note
+                if code == 0 {
+                    app.build_voices(note, retry);
                 } else {
-                    Some(format!("Couldn't list voices: {err}"))
-                });
+                    app.build_voices(Some(format!("Couldn't list voices: {err}")), false);
+                }
             })
         });
     }
 
-    pub fn build_voices(&self, note: Option<String>) {
+    pub fn build_voices(&self, note: Option<String>, retry: bool) {
         let mtm = self.mtm();
         let iv = self.ivars();
         let Some(stack) = iv.voices_stack.get() else {
@@ -141,6 +142,18 @@ impl App {
         intro.setFont(Some(&NSFont::systemFontOfSize(12.0)));
         intro.setTextColor(Some(&NSColor::secondaryLabelColor()));
         stack.addArrangedSubview(&intro);
+        if retry {
+            // SAFETY: the target is the app delegate, alive for the process.
+            let b = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    ns_string!("Retry"),
+                    Some(self),
+                    Some(sel!(retryRetrain:)),
+                    mtm,
+                )
+            };
+            stack.addArrangedSubview(&b);
+        }
         let voices = iv.voices.borrow();
         if voices.is_empty() {
             stack.addArrangedSubview(&NSTextField::labelWithString(
@@ -245,8 +258,8 @@ impl App {
     }
 
     /// Runs a voices command, then refreshes this window and the transcript.
-    fn change_voices(&self, args: Vec<String>) {
-        self.build_voices(Some("Retraining…".into()));
+    pub fn change_voices(&self, args: Vec<String>) {
+        self.build_voices(Some("Retraining…".into()), false);
         if let Some(stack) = self.ivars().voices_stack.get() {
             for row in &stack.arrangedSubviews() {
                 if let Ok(row) = row.downcast::<NSStackView>() {
@@ -264,11 +277,14 @@ impl App {
                 let app = a.get().unwrap();
                 app.ivars().signature.borrow_mut().clear();
                 app.reload();
-                app.load_voices(if code == 0 {
-                    None
+                // A failed retrain gets the app's wording and a Retry, not the CLI's text after a raw panic.
+                if code == 0 {
+                    app.load_voices(None, false);
+                } else if let Some(e) = crate::retrain_error::RetrainError::from_code(code) {
+                    app.load_voices(Some(e.app_text().into()), true);
                 } else {
-                    Some(format!("That didn't work: {}", err.trim()))
-                });
+                    app.load_voices(Some(format!("That didn't work: {}", err.trim())), false);
+                }
             })
         });
     }
