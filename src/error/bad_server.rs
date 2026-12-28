@@ -1,16 +1,21 @@
 //! The speech server URL errors, and the redaction of the URL they show.
 use std::fmt;
 
-/// Marks the user info as `***@`, cutting at the last `@` on purpose: a password with `/`, `?` or `#`
-/// then never prints.
+/// Marks the user info as `***@` and the `?` or `#` part as `***`. The user info ends at the last `@`. A `?` or `#`
+/// before that `@` can be part of a password or start the query, so then only the scheme is shown.
 pub(crate) fn redact(url: &str) -> String {
-    let Some(at) = url.rfind('@') else {
-        return url.to_string();
+    let scheme = match url.find("://") {
+        Some(i) if !url[..i].contains([':', '@', '?', '#']) => &url[..i + 3],
+        _ => "",
     };
-    let rest = &url[at + 1..];
-    match url.find("://") {
-        Some(i) if !url[..i].contains([':', '@']) => format!("{}***@{rest}", &url[..i + 3]),
-        _ => format!("***@{rest}"),
+    let (user, rest) = match url.rfind('@') {
+        Some(at) if url[..at].contains(['?', '#']) => return format!("{scheme}***"),
+        Some(at) => ("***@", &url[at + 1..]),
+        None => ("", &url[scheme.len()..]),
+    };
+    match rest.find(['?', '#']) {
+        Some(i) => format!("{scheme}{user}{}***", &rest[..=i]),
+        None => format!("{scheme}{user}{rest}"),
     }
 }
 
